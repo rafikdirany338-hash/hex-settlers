@@ -1,0 +1,763 @@
+import React, { useState, useEffect, useRef } from 'react';
+import { RESOURCES, RES_META, DEV_META, BUILD_COSTS, canAfford, sumResources } from '../api.js';
+import HexBoard from './HexBoard.jsx';
+import {
+    ResourceIcon,
+    PieceIcon,
+    DieFace,
+    CrestLogo,
+    ShieldIcon,
+    CrownIcon,
+    SwordIcon,
+    PathIcon,
+    CardBackIcon,
+    DevCardIcon,
+    CostPips
+} from './Icons.jsx';
+
+const EMPTY_RES = () => ({ Lumber: 0, Brick: 0, Wool: 0, Grain: 0, Ore: 0 });
+
+function ResourceStepper({ map, onChange, maxMap, maxTotal = null, label }) {
+    const curTotal = sumResources(map);
+    return (
+        <div className="stepper-block">
+            {label && <div className="field-label">{label}</div>}
+            <div className="stepper-grid">
+                {RESOURCES.map((r) => {
+                    const val = map[r] ?? 0;
+                    const max = maxMap ? (maxMap[r] ?? 0) : 12;
+                    const capReached = maxTotal !== null && curTotal >= maxTotal;
+                    return (
+                        <div key={r} className={`stepper-card ${val > 0 ? 'has-val' : ''}`} style={{ '--res-col': RES_META[r].color }}>
+                            <ResourceIcon type={r} size={22} />
+                            <span className="stepper-name">{RES_META[r].label}</span>
+                            <div className="stepper-ctrl">
+                                <button type="button" disabled={val <= 0} onClick={() => onChange({ ...map, [r]: Math.max(0, val - 1) })}>−</button>
+                                <strong>{val}</strong>
+                                <button type="button" disabled={val >= max || capReached} onClick={() => onChange({ ...map, [r]: Math.min(max, val + 1) })}>+</button>
+                            </div>
+                        </div>
+                    );
+                })}
+            </div>
+        </div>
+    );
+}
+
+function isNarrowViewport() {
+    return typeof window !== 'undefined' && window.innerWidth <= 960;
+}
+
+export default function GameView({ game, hub, chat, onLeave }) {
+    const [tab, setTab] = useState('trade'); // trade | dev | log
+    const [isViewportMobile, setIsViewportMobile] = useState(() => isNarrowViewport());
+    const [previewMobile, setPreviewMobile] = useState(false);
+    const isMobile = isViewportMobile || previewMobile;
+    const [drawerOpen, setDrawerOpen] = useState(() => !isNarrowViewport());
+    const [buildMode, setBuildMode] = useState(null); // null | road | settlement | city
+    const [giveRes, setGiveRes] = useState('Lumber');
+    const [recvRes, setRecvRes] = useState('Ore');
+    const [offerGive, setOfferGive] = useState(EMPTY_RES);
+    const [offerWant, setOfferWant] = useState(EMPTY_RES);
+    const [yop1, setYop1] = useState('Ore');
+    const [yop2, setYop2] = useState('Grain');
+    const [monoRes, setMonoRes] = useState('Ore');
+    const [discardMap, setDiscardMap] = useState(EMPTY_RES);
+    const [chatText, setChatText] = useState('');
+    const [acting, setActing] = useState(false);
+    const [handPops, setHandPops] = useState(null);
+    const lastSeqRef = useRef(game.rollSequence || 0);
+
+    const me = game.players.find((p) => p.seat === game.mySeat);
+    const current = game.players.find((p) => p.seat === game.currentSeat);
+    const isMyTurn = game.currentSeat === game.mySeat;
+    const myHand = me?.hand || EMPTY_RES();
+    const myColor = me?.color || '#d97706';
+    const needDiscard = game.phase === 'Discard' && game.pendingDiscardSeats.includes(game.mySeat);
+    const discardRequired = me ? Math.floor(me.resourceCount / 2) : 0;
+    const discardTotal = sumResources(discardMap);
+    const lastSum = game.lastDie1 > 0 ? game.lastDie1 + game.lastDie2 : 0;
+
+    useEffect(() => {
+        function handleResize() {
+            setIsViewportMobile(isNarrowViewport());
+        }
+        window.addEventListener('resize', handleResize);
+        return () => window.removeEventListener('resize', handleResize);
+    }, []);
+
+    // Always start each Discard prompt cleanly at zero
+    useEffect(() => {
+        if (needDiscard) setDiscardMap(EMPTY_RES());
+    }, [needDiscard, game.gameId, game.rollSequence]);
+
+    // Trigger subtle +N gain pop on your resource cards when a new roll pays out
+    useEffect(() => {
+        const seq = game.rollSequence || 0;
+        if (seq <= lastSeqRef.current) {
+            lastSeqRef.current = seq;
+            return;
+        }
+        lastSeqRef.current = seq;
+        const gains = {};
+        (game.lastPayouts || []).forEach((p) => {
+            if (p.seat === game.mySeat && p.amount > 0) {
+                gains[p.resource] = (gains[p.resource] || 0) + p.amount;
+            }
+        });
+        if (Object.keys(gains).length > 0) {
+            setHandPops({ seq, gains });
+            const timer = setTimeout(() => setHandPops((cur) => (cur?.seq === seq ? null : cur)), 1900);
+            return () => clearTimeout(timer);
+        }
+    }, [game.rollSequence, game.lastPayouts, game.mySeat]);
+
+    function toggleMobilePreview() {
+        setPreviewMobile((prev) => {
+            const next = !prev;
+            setDrawerOpen(!next);
+            return next;
+        });
+    }
+
+    async function act(action) {
+        if (acting) return;
+        setActing(true);
+        try {
+            await hub.invoke('PerformAction', game.gameId, action);
+        } finally {
+            setActing(false);
+        }
+    }
+
+    function openDrawerTab(nextTab) {
+        if (drawerOpen && tab === nextTab && isMobile) {
+            setDrawerOpen(false);
+        } else {
+            setTab(nextTab);
+            setDrawerOpen(true);
+        }
+    }
+
+    function handleVertex(vertexId, isCityClick) {
+        if (game.phase === 'SetupSettlement') act({ type: 'PlaceSetupSettlement', vertexId });
+        else if (isCityClick) { act({ type: 'BuildCity', vertexId }); setBuildMode(null); }
+        else { act({ type: 'BuildSettlement', vertexId }); setBuildMode(null); }
+    }
+
+    function handleEdge(edgeId) {
+        if (game.phase === 'SetupRoad') act({ type: 'PlaceSetupRoad', edgeId });
+        else if (game.phase === 'RoadBuilding') act({ type: 'BuildRoadBuilding', edgeId });
+        else { act({ type: 'BuildRoad', edgeId }); setBuildMode(null); }
+    }
+
+    function handleHex(hexId) {
+        if (game.phase === 'MoveRobber') act({ type: 'MoveRobber', hexId });
+    }
+
+    function submitDiscard() {
+        act({ type: 'Discard', resources: discardMap });
+        setDiscardMap(EMPTY_RES());
+    }
+
+    function sendOffer() {
+        act({ type: 'OfferTrade', give: offerGive, want: offerWant });
+        setOfferGive(EMPTY_RES());
+        setOfferWant(EMPTY_RES());
+    }
+
+    function sendChat(e) {
+        e.preventDefault();
+        if (!chatText.trim()) return;
+        hub.invoke('SendChat', game.gameId, chatText);
+        setChatText('');
+    }
+
+    const playableCounts = {};
+    const totalDevCounts = {};
+    (me?.devCards || []).forEach((d) => {
+        totalDevCounts[d.type] = (totalDevCounts[d.type] || 0) + 1;
+        if (d.type !== 'VictoryPoint' && d.boughtOnTurn < game.turnNumber) {
+            playableCounts[d.type] = (playableCounts[d.type] || 0) + 1;
+        }
+    });
+
+    const canBuildPhase = isMyTurn && game.phase === 'MainTurn';
+    const canPlayDevPhase = isMyTurn && !game.playedDevCardThisTurn && (game.phase === 'RollDice' || game.phase === 'MainTurn');
+    const bankRate = me?.bestPortRates?.[giveRes] ?? 4;
+    const canMaritime = canBuildPhase && (myHand[giveRes] ?? 0) >= bankRate && (game.bank?.[recvRes] ?? 0) > 0 && giveRes !== recvRes;
+    const offerGiveSum = sumResources(offerGive);
+    const offerWantSum = sumResources(offerWant);
+    const offerHasOverlap = RESOURCES.some((r) => (offerGive[r] ?? 0) > 0 && (offerWant[r] ?? 0) > 0);
+
+    const drawerContent = (
+        <>
+            <div className="drawer-tabs">
+                <button type="button" className={tab === 'trade' ? 'active' : ''} onClick={() => setTab('trade')}>Trade</button>
+                <button type="button" className={tab === 'dev' ? 'active' : ''} onClick={() => setTab('dev')}>
+                    Cards {me?.devCardCount ? `(${me.devCardCount})` : ''}
+                </button>
+                <button type="button" className={tab === 'log' ? 'active' : ''} onClick={() => setTab('log')}>
+                    Log & Chat
+                </button>
+                {isMobile && (
+                    <button type="button" className="sheet-close-btn" onClick={() => setDrawerOpen(false)} aria-label="Close panel">
+                        ✕
+                    </button>
+                )}
+            </div>
+
+            <div className="drawer-body">
+                {tab === 'trade' && (
+                    <div className="drawer-stack">
+                        <section className="parchment-section">
+                            <div className="section-title">Maritime & Bank Swap</div>
+                            <div className="bank-rate-note">
+                                Give <strong>{bankRate}</strong> {giveRes} for <strong>1</strong> {recvRes}
+                            </div>
+                            <div className="field-label">You Give</div>
+                            <div className="icon-picker-row">
+                                {RESOURCES.map((r) => {
+                                    const rate = me?.bestPortRates?.[r] ?? 4;
+                                    return (
+                                        <button
+                                            type="button"
+                                            key={r}
+                                            className={`icon-pick ${giveRes === r ? 'selected' : ''}`}
+                                            onClick={() => setGiveRes(r)}
+                                            title={`${r} (${rate}:1)`}
+                                        >
+                                            <ResourceIcon type={r} size={22} />
+                                            <span className="pick-badge">{rate}:1</span>
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                            <div className="field-label">You Receive (Bank stock)</div>
+                            <div className="icon-picker-row">
+                                {RESOURCES.map((r) => (
+                                    <button
+                                        type="button"
+                                        key={r}
+                                        className={`icon-pick ${recvRes === r ? 'selected' : ''}`}
+                                        onClick={() => setRecvRes(r)}
+                                        title={`${r} (Bank: ${game.bank?.[r] ?? 0})`}
+                                    >
+                                        <ResourceIcon type={r} size={22} />
+                                        <span className="pick-badge bank">{game.bank?.[r] ?? 0}</span>
+                                    </button>
+                                ))}
+                            </div>
+                            <button
+                                type="button"
+                                className="btn-amber full"
+                                disabled={!canMaritime || acting}
+                                onClick={() => act({ type: 'MaritimeTrade', giveResource: giveRes, receiveResource: recvRes })}
+                            >
+                                Swap {bankRate} {giveRes} → 1 {recvRes}
+                            </button>
+                        </section>
+
+                        <section className="parchment-section">
+                            <div className="section-title">Offer Player Trade</div>
+                            <ResourceStepper label="Give" map={offerGive} onChange={setOfferGive} maxMap={myHand} />
+                            <ResourceStepper label="Want" map={offerWant} onChange={setOfferWant} />
+                            {offerHasOverlap && (
+                                <div className="muted-ink" style={{ color: '#8f1d14', fontSize: '0.76rem' }}>
+                                    Remove overlapping resources from Give or Want.
+                                </div>
+                            )}
+                            <button
+                                type="button"
+                                className="btn-emerald full"
+                                disabled={!canBuildPhase || offerGiveSum === 0 || offerWantSum === 0 || offerHasOverlap || acting}
+                                onClick={() => { sendOffer(); if (isMobile) setDrawerOpen(false); }}
+                            >
+                                Post Trade Offer
+                            </button>
+                        </section>
+                    </div>
+                )}
+
+                {tab === 'dev' && (
+                    <div className="drawer-stack">
+                        <div className="section-title">Development Hand ({me?.devCardCount ?? 0})</div>
+                        {['Knight', 'RoadBuilding', 'YearOfPlenty', 'Monopoly', 'VictoryPoint'].map((type) => {
+                            const meta = DEV_META[type];
+                            const owned = totalDevCounts[type] || 0;
+                            const playable = playableCounts[type] || 0;
+                            const isFresh = owned > playable && type !== 'VictoryPoint';
+                            const disabled = !canPlayDevPhase || playable === 0 || type === 'VictoryPoint' || acting;
+                            return (
+                                <div key={type} className={`dev-card-item ${owned > 0 ? 'owned' : 'empty'}`} style={{ '--dev-col': meta.color }}>
+                                    <div className="dev-card-top">
+                                        <div>
+                                            <strong>{meta.label}</strong>
+                                            <p className="dev-card-desc">{meta.desc}</p>
+                                        </div>
+                                        <span className="dev-count-pill">×{owned}</span>
+                                    </div>
+
+                                    {type === 'YearOfPlenty' && owned > 0 && (
+                                        <div className="row" style={{ gap: '0.35rem' }}>
+                                            <select className="parchment-select" value={yop1} onChange={(e) => setYop1(e.target.value)}>
+                                                {RESOURCES.map((r) => <option key={r}>{r}</option>)}
+                                            </select>
+                                            <select className="parchment-select" value={yop2} onChange={(e) => setYop2(e.target.value)}>
+                                                {RESOURCES.map((r) => <option key={r}>{r}</option>)}
+                                            </select>
+                                        </div>
+                                    )}
+
+                                    {type === 'Monopoly' && owned > 0 && (
+                                        <select className="parchment-select" value={monoRes} onChange={(e) => setMonoRes(e.target.value)}>
+                                            {RESOURCES.map((r) => <option key={r}>{r}</option>)}
+                                        </select>
+                                    )}
+
+                                    {type !== 'VictoryPoint' && owned > 0 && (
+                                        <button
+                                            type="button"
+                                            className="btn-amber sm full"
+                                            disabled={disabled}
+                                            onClick={() => {
+                                                if (type === 'YearOfPlenty') act({ type: 'PlayDevCard', devCard: 'YearOfPlenty', resource1: yop1, resource2: yop2 });
+                                                else if (type === 'Monopoly') act({ type: 'PlayDevCard', devCard: 'Monopoly', resource1: monoRes });
+                                                else act({ type: 'PlayDevCard', devCard: type });
+                                                if (isMobile) setDrawerOpen(false);
+                                            }}
+                                        >
+                                            {isFresh && playable === 0 ? 'Ready Next Turn' : `Play ${meta.label}`}
+                                        </button>
+                                    )}
+                                </div>
+                            );
+                        })}
+                    </div>
+                )}
+
+                {tab === 'log' && (
+                    <div className="drawer-stack log-tab">
+                        <section className="parchment-section grow">
+                            <div className="section-title">Chronicle</div>
+                            <div className="parchment-log">
+                                {game.logs.slice(-40).reverse().map((l, i) => (
+                                    <div key={i} className="log-entry">{l}</div>
+                                ))}
+                            </div>
+                        </section>
+                        <section className="parchment-section">
+                            <div className="section-title">Table Chat</div>
+                            <div className="parchment-chat">
+                                {chat.length === 0 && <div className="muted-ink">No messages yet.</div>}
+                                {chat.map((c, i) => (
+                                    <div key={i} className="chat-entry"><strong>{c.from}:</strong> {c.text}</div>
+                                ))}
+                            </div>
+                            <form className="row" onSubmit={sendChat} style={{ gap: '0.35rem', flexWrap: 'nowrap' }}>
+                                <input className="parchment-input" value={chatText} onChange={(e) => setChatText(e.target.value)} placeholder="Write a message…" style={{ flex: 1, minWidth: 0 }} />
+                                <button className="btn-amber sm">Send</button>
+                            </form>
+                        </section>
+                    </div>
+                )}
+            </div>
+        </>
+    );
+
+    const gameShell = (
+        <div className={`tabletop-shell ${isMobile ? 'is-mobile drawer-closed' : (drawerOpen ? 'drawer-open' : 'drawer-closed')}`}>
+            {/* Slim Carved Wood Top HUD */}
+            <header className="game-topbar">
+                <div className="game-topbar-left">
+                    <CrestLogo size={28} />
+                    <div className="topbar-title-group">
+                        <span className="brand-wordmark sm">HexSettlers</span>
+                        <span className="topbar-meta">T{game.turnNumber} • {game.phase}</span>
+                    </div>
+                </div>
+
+                {/* Center Dice Tray */}
+                <div className="dice-tray">
+                    {game.lastDie1 > 0 ? (
+                        <>
+                            <DieFace value={game.lastDie1} size={28} hot={lastSum === 7} />
+                            <DieFace value={game.lastDie2} size={28} hot={lastSum === 7} />
+                            <span className={`dice-sum ${lastSum === 7 ? 'hot' : ''}`}>{lastSum}</span>
+                        </>
+                    ) : (
+                        <span className="dice-waiting">—</span>
+                    )}
+                </div>
+
+                <div className="game-topbar-right">
+                    <span className="hud-chip desktop-only" title="Development cards remaining in deck">
+                        <DevCardIcon size={14} /> <strong>{game.devDeckCount}</strong>
+                    </span>
+                    {!isViewportMobile && (
+                        <button
+                            type="button"
+                            className={`wood-btn sm ${previewMobile ? 'preview-active' : ''}`}
+                            onClick={toggleMobilePreview}
+                            title={previewMobile ? 'Switch back to desktop view' : 'Preview mobile layout'}
+                        >
+                            {previewMobile ? '🖥 Desktop' : '📱 Mobile'}
+                        </button>
+                    )}
+                    {!isMobile && (
+                        <button
+                            type="button"
+                            className="wood-btn sm"
+                            onClick={() => setDrawerOpen((v) => !v)}
+                        >
+                            {drawerOpen ? 'Hide' : 'Panel'}
+                        </button>
+                    )}
+                    <button type="button" className="wood-btn sm danger-outline" onClick={onLeave}>
+                        Exit
+                    </button>
+                </div>
+            </header>
+
+            {/* Main Playfield */}
+            <div className="tabletop-stage">
+                {/* Player Banner Rail */}
+                <aside className="player-rail" aria-label="Players">
+                    {game.players.map((p) => {
+                        const active = p.seat === game.currentSeat;
+                        const hasLR = game.longestRoadSeat === p.seat;
+                        const hasLA = game.largestArmySeat === p.seat;
+                        const vp = p.privateVp ?? p.publicVp;
+                        return (
+                            <div key={p.seat} className={`player-banner ${active ? 'active-turn' : ''}`} style={{ '--p-col': p.color }}>
+                                <div className="player-banner-accent" />
+                                <div className="player-banner-main">
+                                    <div className="player-banner-top">
+                                        <span className="player-name">
+                                            {p.name} {p.isMe && <span className="you-tag">YOU</span>}
+                                        </span>
+                                        <span className="vp-badge" title="Victory Points">
+                                            <ShieldIcon size={14} fill="#f3c64f" />
+                                            <span>{vp}</span>
+                                        </span>
+                                    </div>
+                                    <div className="player-stats">
+                                        <span className="pstat" title="Resource cards held">
+                                            <CardBackIcon size={12} />
+                                            <strong>{p.resourceCount}</strong>
+                                        </span>
+                                        <span className="pstat dev" title="Development cards held">
+                                            <DevCardIcon size={12} />
+                                            <strong>{p.devCardCount ?? 0}</strong>
+                                        </span>
+                                        <span className={`pstat road ${hasLR ? 'awarded' : ''}`} title={hasLR ? 'Longest Road Holder (+2 VP)' : 'Longest Road length'}>
+                                            <PathIcon size={12} />
+                                            <strong>{p.longestRoadLength ?? 0}</strong>
+                                        </span>
+                                        <span className={`pstat knight ${hasLA ? 'awarded' : ''}`} title={hasLA ? 'Largest Force Holder (+2 VP)' : 'Knights played'}>
+                                            <SwordIcon size={12} />
+                                            <strong>{p.playedKnights ?? 0}</strong>
+                                        </span>
+                                    </div>
+                                </div>
+                            </div>
+                        );
+                    })}
+                </aside>
+
+                {/* Center Ocean & Illustrated 2D Hex Board */}
+                <main className="board-stage">
+                    {game.activeTrades.length > 0 && (
+                        <div className="floating-trades">
+                            {game.activeTrades.map((t) => {
+                                const fromPlayer = game.players.find((p) => p.seat === t.fromSeat);
+                                const fmt = (obj) => Object.entries(obj).filter(([, v]) => v > 0);
+                                const myResp = t.responses[game.mySeat];
+                                return (
+                                    <div key={t.id} className="trade-offer-card">
+                                        <div className="trade-offer-head">
+                                            <span className="color-dot" style={{ background: fromPlayer?.color }} />
+                                            <strong>{fromPlayer?.name}</strong> offers trade
+                                        </div>
+                                        <div className="trade-offer-body">
+                                            <div className="trade-mini-group">
+                                                <span className="mini-tag">Give</span>
+                                                {fmt(t.give).map(([r, v]) => (
+                                                    <span key={r} className="trade-mini-chip"><ResourceIcon type={r} size={14} /> {v}</span>
+                                                ))}
+                                            </div>
+                                            <span className="trade-arrow">⇄</span>
+                                            <div className="trade-mini-group">
+                                                <span className="mini-tag">Want</span>
+                                                {fmt(t.want).map(([r, v]) => (
+                                                    <span key={r} className="trade-mini-chip"><ResourceIcon type={r} size={14} /> {v}</span>
+                                                ))}
+                                            </div>
+                                        </div>
+                                        {t.fromSeat === game.mySeat ? (
+                                            <div className="row" style={{ gap: '0.35rem' }}>
+                                                {Object.entries(t.responses).map(([seatStr, ok]) => {
+                                                    const pName = game.players.find((p) => p.seat === Number(seatStr))?.name;
+                                                    if (ok === true) {
+                                                        return (
+                                                            <button key={seatStr} className="btn-amber sm" disabled={acting} onClick={() => act({ type: 'ExecuteTrade', offerId: t.id, targetSeat: Number(seatStr) })}>
+                                                                Swap w/ {pName}
+                                                            </button>
+                                                        );
+                                                    }
+                                                    return (
+                                                        <span key={seatStr} className={`trade-resp-pill ${ok === false ? 'declined' : 'pending'}`}>
+                                                            {pName}: {ok === false ? 'Declined' : 'Pending'}
+                                                        </span>
+                                                    );
+                                                })}
+                                                <button className="wood-btn sm" disabled={acting} onClick={() => act({ type: 'CancelTrade', offerId: t.id })}>Cancel</button>
+                                            </div>
+                                        ) : (
+                                            myResp === null ? (
+                                                <div className="row" style={{ gap: '0.35rem' }}>
+                                                    <button className="btn-emerald sm" disabled={acting} onClick={() => act({ type: 'RespondTrade', offerId: t.id, accept: true })}>Accept</button>
+                                                    <button className="wood-btn sm" disabled={acting} onClick={() => act({ type: 'RespondTrade', offerId: t.id, accept: false })}>Decline</button>
+                                                </div>
+                                            ) : (
+                                                <span className={`trade-resp-pill ${myResp ? 'accepted' : 'declined'}`}>
+                                                    You {myResp ? 'accepted' : 'declined'}
+                                                </span>
+                                            )
+                                        )}
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    )}
+
+                    <HexBoard
+                        game={game}
+                        buildMode={buildMode}
+                        onVertexClick={handleVertex}
+                        onEdgeClick={handleEdge}
+                        onHexClick={handleHex}
+                    />
+                </main>
+
+                {/* Desktop Right Parchment Drawer */}
+                {!isMobile && drawerOpen && (
+                    <aside className="parchment-drawer">
+                        {drawerContent}
+                    </aside>
+                )}
+            </div>
+
+            {/* Mobile Slide-Up Bottom Sheet Drawer */}
+            {isMobile && drawerOpen && (
+                <div className="sheet-backdrop" onClick={() => setDrawerOpen(false)}>
+                    <aside className="parchment-sheet" onClick={(e) => e.stopPropagation()}>
+                        <div className="sheet-grabber" />
+                        {drawerContent}
+                    </aside>
+                </div>
+            )}
+
+            {/* Bottom Tabletop Action Dock */}
+            <footer className="bottom-dock">
+                {/* Resource Hand */}
+                <div className="hand-cards" aria-label="Your resources">
+                    {RESOURCES.map((r) => {
+                        const qty = myHand[r] ?? 0;
+                        const meta = RES_META[r];
+                        const popQty = handPops?.gains?.[r] || 0;
+                        return (
+                            <div
+                                key={r}
+                                className={`res-card ${qty > 0 ? 'has-cards' : 'empty-card'}`}
+                                style={{ '--rc-main': meta.color, '--rc-light': meta.light, '--rc-bg': meta.bg, position: 'relative' }}
+                                title={`${meta.label}: ${qty}`}
+                            >
+                                {popQty > 0 && (
+                                    <span key={`${handPops.seq}-${r}`} className="hand-gain-pop">+{popQty}</span>
+                                )}
+                                <div className="res-card-top">
+                                    <span className="res-card-name">{meta.label}</span>
+                                    <span className="res-card-qty">{qty}</span>
+                                </div>
+                                <div className="res-card-art">
+                                    <ResourceIcon type={r} size={isMobile ? 24 : 30} />
+                                </div>
+                            </div>
+                        );
+                    })}
+                </div>
+
+                {/* Build & Action Controls */}
+                <div className="action-dock">
+                    <div className="build-buttons">
+                        <button
+                            type="button"
+                            className={`build-btn ${buildMode === 'road' ? 'selected' : ''} ${canBuildPhase && canAfford(myHand, BUILD_COSTS.road) ? 'affordable' : ''}`}
+                            disabled={!canBuildPhase || acting}
+                            onClick={() => setBuildMode((m) => (m === 'road' ? null : 'road'))}
+                            title="Build Road (1 Lumber, 1 Brick)"
+                        >
+                            <PieceIcon type="road" color={myColor} size={20} />
+                            <span className="build-label">Road <em>({me?.remainingRoads})</em></span>
+                            <CostPips cost={BUILD_COSTS.road} hand={myHand} />
+                        </button>
+
+                        <button
+                            type="button"
+                            className={`build-btn ${buildMode === 'settlement' ? 'selected' : ''} ${canBuildPhase && canAfford(myHand, BUILD_COSTS.settlement) ? 'affordable' : ''}`}
+                            disabled={!canBuildPhase || acting}
+                            onClick={() => setBuildMode((m) => (m === 'settlement' ? null : 'settlement'))}
+                            title="Build Settlement (1 Lumber, 1 Brick, 1 Wool, 1 Grain)"
+                        >
+                            <PieceIcon type="settlement" color={myColor} size={20} />
+                            <span className="build-label">Settle <em>({me?.remainingSettlements})</em></span>
+                            <CostPips cost={BUILD_COSTS.settlement} hand={myHand} />
+                        </button>
+
+                        <button
+                            type="button"
+                            className={`build-btn ${buildMode === 'city' ? 'selected' : ''} ${canBuildPhase && canAfford(myHand, BUILD_COSTS.city) ? 'affordable' : ''}`}
+                            disabled={!canBuildPhase || acting}
+                            onClick={() => setBuildMode((m) => (m === 'city' ? null : 'city'))}
+                            title="Upgrade to City (2 Grain, 3 Ore)"
+                        >
+                            <PieceIcon type="city" color={myColor} size={20} />
+                            <span className="build-label">City <em>({me?.remainingCities})</em></span>
+                            <CostPips cost={BUILD_COSTS.city} hand={myHand} />
+                        </button>
+
+                        <button
+                            type="button"
+                            className={`build-btn ${canBuildPhase && canAfford(myHand, BUILD_COSTS.dev) ? 'affordable' : ''}`}
+                            disabled={!canBuildPhase || acting}
+                            onClick={() => act({ type: 'BuyDevCard' })}
+                            title="Buy Development Card (1 Wool, 1 Grain, 1 Ore)"
+                        >
+                            <PieceIcon type="dev" size={20} />
+                            <span className="build-label">Buy <em>({game.devDeckCount})</em></span>
+                            <CostPips cost={BUILD_COSTS.dev} hand={myHand} />
+                        </button>
+                    </div>
+
+                    {/* Mobile quick drawer pills + Primary Turn Button */}
+                    <div className="dock-right-row">
+                        {isMobile && (
+                            <div className="mobile-sheet-pills">
+                                <button type="button" className={drawerOpen && tab === 'trade' ? 'active' : ''} onClick={() => openDrawerTab('trade')}>Trade</button>
+                                <button type="button" className={drawerOpen && tab === 'dev' ? 'active' : ''} onClick={() => openDrawerTab('dev')}>Cards{me?.devCardCount ? ` (${me.devCardCount})` : ''}</button>
+                                <button type="button" className={drawerOpen && tab === 'log' ? 'active' : ''} onClick={() => openDrawerTab('log')}>Log</button>
+                            </div>
+                        )}
+
+                        {isMyTurn && game.phase === 'RollDice' ? (
+                            <button type="button" className="primary-turn-btn roll" disabled={acting} onClick={() => act({ type: 'RollDice' })}>
+                                <DieFace value={game.lastDie1 || 6} size={24} />
+                                <span>Roll</span>
+                            </button>
+                        ) : isMyTurn && game.phase === 'MainTurn' ? (
+                            <button type="button" className="primary-turn-btn end" disabled={acting} onClick={() => { setBuildMode(null); act({ type: 'EndTurn' }); }}>
+                                <span>End Turn</span>
+                                <span className="turn-arrow">→</span>
+                            </button>
+                        ) : (
+                            <div className="waiting-turn-pill">
+                                <span>{current?.name || 'Waiting'}</span>
+                                <em>{isMyTurn ? game.phase : 'Acting…'}</em>
+                            </div>
+                        )}
+                    </div>
+                </div>
+            </footer>
+
+            {/* Discard Modal */}
+            {needDiscard && (
+                <div className="modal-backdrop">
+                    <div className="modal-card parchment-modal">
+                        <div className="modal-title-row">
+                            <CrownIcon size={22} />
+                            <h3>Bandit Rolled 7 — Discard {discardRequired}</h3>
+                        </div>
+                        <p className="muted-ink" style={{ margin: 0 }}>
+                            Select {discardRequired} resource cards to return.
+                        </p>
+                        <ResourceStepper map={discardMap} onChange={setDiscardMap} maxMap={myHand} maxTotal={discardRequired} />
+                        <button type="button" className="btn-amber full" onClick={submitDiscard} disabled={discardTotal !== discardRequired || acting}>
+                            Confirm Discard ({discardTotal} / {discardRequired})
+                        </button>
+                    </div>
+                </div>
+            )}
+
+            {/* Steal Target Modal */}
+            {isMyTurn && game.phase === 'Steal' && (
+                <div className="modal-backdrop">
+                    <div className="modal-card parchment-modal">
+                        <div className="modal-title-row">
+                            <SwordIcon size={22} />
+                            <h3>Take 1 Card From a Rival</h3>
+                        </div>
+                        <div className="drawer-stack">
+                            {game.stealCandidateSeats.map((s) => {
+                                const p = game.players.find((x) => x.seat === s);
+                                return (
+                                    <button key={s} type="button" className="steal-target-btn" disabled={acting} onClick={() => act({ type: 'Steal', targetSeat: s })}>
+                                        <span className="row">
+                                            <span className="color-dot lg" style={{ background: p?.color }} />
+                                            <strong>{p?.name}</strong>
+                                        </span>
+                                        <span className="hud-chip dark"><CardBackIcon size={13} /> {p?.resourceCount}</span>
+                                    </button>
+                                );
+                            })}
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* Game Over Victory Modal */}
+            {game.phase === 'GameOver' && (
+                <div className="modal-backdrop">
+                    <div className="modal-card parchment-modal victory-modal">
+                        <div className="victory-crown">
+                            <CrownIcon size={44} />
+                        </div>
+                        <h2 style={{ margin: 0, textAlign: 'center', fontFamily: 'Cinzel, Georgia, serif' }}>
+                            {game.players.find((p) => p.seat === game.winnerSeat)?.name} Wins!
+                        </h2>
+                        <div className="podium-list">
+                            {[...game.players]
+                                .sort((a, b) => (b.privateVp ?? b.publicVp) - (a.privateVp ?? a.publicVp))
+                                .map((p, idx) => (
+                                    <div key={p.seat} className={`podium-row ${idx === 0 ? 'winner' : ''}`}>
+                                        <span className="row">
+                                            <span className="rank-num">#{idx + 1}</span>
+                                            <span className="color-dot lg" style={{ background: p.color }} />
+                                            <strong>{p.name}</strong>
+                                        </span>
+                                        <span className="vp-badge">
+                                            <ShieldIcon size={15} fill="#f3c64f" />
+                                            <span>{p.privateVp ?? p.publicVp} VP</span>
+                                        </span>
+                                    </div>
+                                ))}
+                        </div>
+                        <button type="button" className="btn-amber full" onClick={onLeave}>Return to Harbor Lobby</button>
+                    </div>
+                </div>
+            )}
+        </div>
+    );
+
+    if (previewMobile && !isViewportMobile) {
+        return (
+            <div className="mobile-preview-stage">
+                <div className="mobile-preview-frame">
+                    {gameShell}
+                </div>
+            </div>
+        );
+    }
+
+    return gameShell;
+}

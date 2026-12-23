@@ -1,0 +1,10 @@
+{
+  "name": "hex-settlers",
+  "private": true,
+  "scripts": {
+    "setup": "dotnet restore backend/HexSettlers.Api.csproj && npm --prefix frontend install",
+    "backend": "dotnet watch --project backend/HexSettlers.Api.csproj run --no-hot-reload",
+    "frontend": "npm --prefix frontend run dev",
+    "dev": "npx --yes concurrently -k -n BACKEND,FRONTEND -c cyan,magenta \"npm run backend\" \"npm run frontend\""
+  }
+}

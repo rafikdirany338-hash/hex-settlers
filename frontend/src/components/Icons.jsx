@@ -1,0 +1,240 @@
+import React from 'react';
+
+export function ResourceIcon({ type, size = 24, className = '' }) {
+    const props = { width: size, height: size, viewBox: '0 0 32 32', className, 'aria-hidden': true };
+    switch (type) {
+        case 'Lumber':
+            return (
+                <svg {...props}>
+                    <g stroke="#2a1b10" strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round">
+                        <path d="M16 4 L25 16 H20 L27 24 H5 L12 16 H7 Z" fill="#2d7a4f" />
+                        <path d="M16 4 L21 16 H16 Z" fill="#46a36b" opacity="0.55" />
+                        <rect x="13.5" y="24" width="5" height="4.5" rx="1" fill="#7c4a26" />
+                    </g>
+                </svg>
+            );
+        case 'Brick':
+            return (
+                <svg {...props}>
+                    <g stroke="#2a1b10" strokeWidth="1.7" strokeLinejoin="round">
+                        <rect x="4" y="17" width="12" height="8" rx="1.2" fill="#c2522d" />
+                        <rect x="16" y="17" width="12" height="8" rx="1.2" fill="#a8401e" />
+                        <rect x="10" y="9" width="12" height="8" rx="1.2" fill="#d96b43" />
+                        <line x1="12" y1="11.5" x2="19.5" y2="11.5" stroke="#f4b195" strokeWidth="1.2" />
+                    </g>
+                </svg>
+            );
+        case 'Wool':
+            return (
+                <svg {...props}>
+                    <g stroke="#2a1b10" strokeWidth="1.7" strokeLinejoin="round">
+                        <circle cx="11" cy="17" r="5" fill="#f8faf5" />
+                        <circle cx="16.5" cy="13" r="5.5" fill="#ffffff" />
+                        <circle cx="22" cy="17" r="4.8" fill="#f0f2ea" />
+                        <circle cx="16" cy="20" r="5.2" fill="#f7f9f2" />
+                        <rect x="11" y="22.5" width="2.4" height="5" rx="1" fill="#4a3728" />
+                        <rect x="19" y="22.5" width="2.4" height="5" rx="1" fill="#4a3728" />
+                        <ellipse cx="9" cy="17.5" rx="3.4" ry="2.9" fill="#4a3728" />
+                        <circle cx="8" cy="16.8" r="0.8" fill="#fff" stroke="none" />
+                    </g>
+                </svg>
+            );
+        case 'Grain':
+            return (
+                <svg {...props}>
+                    <g stroke="#4e340a" strokeWidth="1.5" strokeLinejoin="round" strokeLinecap="round">
+                        <path d="M16 28 Q16 17 16 6" fill="none" stroke="#855806" strokeWidth="2.1" />
+                        <ellipse cx="12.5" cy="10" rx="2.7" ry="4.5" transform="rotate(-32 12.5 10)" fill="#f3c64f" />
+                        <ellipse cx="19.5" cy="10" rx="2.7" ry="4.5" transform="rotate(32 19.5 10)" fill="#e2ae2c" />
+                        <ellipse cx="12" cy="16" rx="2.8" ry="4.6" transform="rotate(-34 12 16)" fill="#f7d368" />
+                        <ellipse cx="20" cy="16" rx="2.8" ry="4.6" transform="rotate(34 20 16)" fill="#e8b634" />
+                        <ellipse cx="12.5" cy="21.5" rx="2.5" ry="4" transform="rotate(-36 12.5 21.5)" fill="#f3c64f" />
+                        <ellipse cx="19.5" cy="21.5" rx="2.5" ry="4" transform="rotate(36 19.5 21.5)" fill="#d8a224" />
+                        <ellipse cx="16" cy="5.5" rx="2.2" ry="3.8" fill="#fae08c" />
+                    </g>
+                </svg>
+            );
+        case 'Ore':
+            return (
+                <svg {...props}>
+                    <g stroke="#222c37" strokeWidth="1.7" strokeLinejoin="round">
+                        <polygon points="16,4 27,13 24,25 8,25 5,13" fill="#687a8f" />
+                        <polygon points="16,4 21,14 16,25 11,14" fill="#95a7bc" />
+                        <polygon points="16,4 27,13 21,14" fill="#bac8d8" />
+                        <polygon points="5,13 11,14 16,25 8,25" fill="#465566" />
+                    </g>
+                </svg>
+            );
+        default:
+            return (
+                <svg {...props}>
+                    <g stroke="#2a1b10" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" fill="none">
+                        <circle cx="16" cy="9" r="3" fill="#e6c46d" />
+                        <path d="M16 12 V26" />
+                        <path d="M10 15 H22" />
+                        <path d="M7 20 C7 25 11.5 27 16 27 C20.5 27 25 25 25 20" />
+                    </g>
+                </svg>
+            );
+    }
+}
+
+export function PieceIcon({ type, color = '#d97706', size = 22 }) {
+    const props = { width: size, height: size, viewBox: '0 0 28 28', 'aria-hidden': true };
+    if (type === 'road') {
+        return (
+            <svg {...props}>
+                <g transform="rotate(-32 14 14)">
+                    <rect x="3" y="10.5" width="22" height="7" rx="2.2" fill={color} stroke="#24160b" strokeWidth="2" />
+                    <line x1="6" y1="12.6" x2="22" y2="12.6" stroke="#ffffff" strokeOpacity="0.45" strokeWidth="1.4" strokeLinecap="round" />
+                </g>
+            </svg>
+        );
+    }
+    if (type === 'settlement') {
+        return (
+            <svg {...props}>
+                <polygon points="14,3 24,12 24,24 4,24 4,12" fill={color} stroke="#24160b" strokeWidth="2" strokeLinejoin="round" />
+                <polygon points="14,3 24,12 14,12" fill="#000" opacity="0.16" />
+                <rect x="11.5" y="16" width="5" height="8" rx="1" fill="#24160b" opacity="0.35" />
+            </svg>
+        );
+    }
+    if (type === 'city') {
+        return (
+            <svg {...props}>
+                <polygon points="3,24 3,13 11,13 11,6 18,2 25,6 25,24" fill={color} stroke="#24160b" strokeWidth="2" strokeLinejoin="round" />
+                <polygon points="18,2 25,6 25,24 18,24" fill="#000" opacity="0.18" />
+                <rect x="14" y="17" width="4.5" height="7" rx="1" fill="#24160b" opacity="0.35" />
+            </svg>
+        );
+    }
+    if (type === 'dev') {
+        return (
+            <svg {...props}>
+                <rect x="5" y="3" width="18" height="22" rx="3" fill="#e9d29c" stroke="#2a1a0d" strokeWidth="2" />
+                <rect x="8" y="6" width="12" height="16" rx="1.5" fill="#7c2d12" opacity="0.18" stroke="#92632b" strokeWidth="1.1" />
+                <circle cx="14" cy="14" r="3.6" fill="#c89b3c" stroke="#2a1a0d" strokeWidth="1.2" />
+            </svg>
+        );
+    }
+    return null;
+}
+
+const PIP_POS = {
+    1: [[16, 16]],
+    2: [[9.5, 9.5], [22.5, 22.5]],
+    3: [[9.5, 9.5], [16, 16], [22.5, 22.5]],
+    4: [[9.5, 9.5], [22.5, 9.5], [9.5, 22.5], [22.5, 22.5]],
+    5: [[9.5, 9.5], [22.5, 9.5], [16, 16], [9.5, 22.5], [22.5, 22.5]],
+    6: [[9.5, 8.5], [22.5, 8.5], [9.5, 16], [22.5, 16], [9.5, 23.5], [22.5, 23.5]]
+};
+
+export function DieFace({ value = 1, size = 34, hot = false }) {
+    const pips = PIP_POS[value] || PIP_POS[1];
+    return (
+        <svg width={size} height={size} viewBox="0 0 32 32" className="die-svg" aria-label={`Die ${value}`}>
+            <rect x="2" y="2" width="28" height="28" rx="6" fill="#fffaf0" stroke={hot ? '#b91c1c' : '#5e4228'} strokeWidth="2.2" />
+            <rect x="4" y="4" width="24" height="24" rx="4.5" fill="none" stroke="#e3cfa9" strokeWidth="1" />
+            {pips.map(([cx, cy], i) => (
+                <circle key={i} cx={cx} cy={cy} r="2.7" fill={hot ? '#b91c1c' : '#2a1b10'} />
+            ))}
+        </svg>
+    );
+}
+
+export function CrestLogo({ size = 38 }) {
+    return (
+        <svg width={size} height={size} viewBox="0 0 44 44" aria-hidden="true">
+            <defs>
+                <linearGradient id="hsCrestGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#f5d477" />
+                    <stop offset="100%" stopColor="#b98324" />
+                </linearGradient>
+            </defs>
+            <polygon points="22,2 40,12 40,32 22,42 4,32 4,12" fill="url(#hsCrestGrad)" stroke="#3b2416" strokeWidth="2.6" strokeLinejoin="round" />
+            <polygon points="22,6 36,14 36,30 22,38 8,30 8,14" fill="#187796" stroke="#5c3a1d" strokeWidth="1.4" />
+            <path d="M8,28 Q16,22 22,25 T36,27 L36,30 L22,38 L8,30 Z" fill="#d9a441" />
+            <polygon points="22,12 31,20 31,29 13,29 13,20" fill="#a83226" stroke="#3b2416" strokeWidth="1.6" strokeLinejoin="round" />
+            <polygon points="22,12 31,20 22,20" fill="#cf4a3a" />
+            <rect x="20" y="22.5" width="4" height="6.5" rx="0.8" fill="#f7e4b6" />
+        </svg>
+    );
+}
+
+export function ShieldIcon({ size = 16, fill = '#f2cc6a' }) {
+    return (
+        <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 2L4 5.5V11.8C4 16.9 7.4 21 12 22.5C16.6 21 20 16.9 20 11.8V5.5L12 2Z" fill={fill} stroke="#2a1b10" strokeWidth="1.9" strokeLinejoin="round" />
+        </svg>
+    );
+}
+
+export function CrownIcon({ size = 16 }) {
+    return (
+        <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M3 18L5 7L10 12L12 5L14 12L19 7L21 18H3Z" fill="#f3c64f" stroke="#3b2416" strokeWidth="1.8" strokeLinejoin="round" />
+            <rect x="3" y="18" width="18" height="3" rx="1" fill="#d89d24" stroke="#3b2416" strokeWidth="1.5" />
+        </svg>
+    );
+}
+
+export function SwordIcon({ size = 15 }) {
+    return (
+        <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
+            <g stroke="#2a1b10" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M18.5 3.5L14 5L6 13L11 18L19 10L20.5 5.5L18.5 3.5Z" fill="#cbd5e1" />
+                <path d="M5 12L12 19" stroke="#92632b" strokeWidth="2.4" />
+                <path d="M4 20L7.5 16.5" stroke="#5c3a1d" strokeWidth="2.6" />
+            </g>
+        </svg>
+    );
+}
+
+export function PathIcon({ size = 15 }) {
+    return (
+        <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 18C7 18 7 6 12 6C17 6 17 18 20 18" fill="none" stroke="#2a1b10" strokeWidth="4.6" strokeLinecap="round" />
+            <path d="M4 18C7 18 7 6 12 6C17 6 17 18 20 18" fill="none" stroke="#f3c64f" strokeWidth="2.4" strokeLinecap="round" />
+        </svg>
+    );
+}
+
+export function CardBackIcon({ size = 15 }) {
+    return (
+        <svg width={size} height={size} viewBox="0 0 20 24" aria-hidden="true">
+            <rect x="2" y="2" width="16" height="20" rx="2.5" fill="#f3e2be" stroke="#3b2416" strokeWidth="1.8" />
+            <rect x="4.8" y="4.8" width="10.4" height="14.4" rx="1" fill="#b44c27" opacity="0.28" stroke="#92632b" strokeWidth="1" />
+        </svg>
+    );
+}
+
+export function DevCardIcon({ size = 15 }) {
+    return (
+        <svg width={size} height={size} viewBox="0 0 20 24" aria-hidden="true">
+            <rect x="2" y="2" width="16" height="20" rx="2.5" fill="#6b4c8a" stroke="#24160b" strokeWidth="1.8" />
+            <rect x="4.5" y="4.5" width="11" height="15" rx="1.2" fill="#8b6ab0" stroke="#f2cf70" strokeWidth="1" />
+            <circle cx="10" cy="12" r="2.8" fill="#f2cf70" />
+        </svg>
+    );
+}
+
+export function CostPips({ cost, hand }) {
+    return (
+        <span className="cost-pips">
+            {Object.entries(cost).map(([res, qty]) => {
+                const ok = !hand || (hand[res] ?? 0) >= qty;
+                return (
+                    <span
+                        key={res}
+                        className={`cost-pip ${ok ? '' : 'missing'}`}
+                        title={`${qty} ${res}`}
+                        style={{ '--pip-col': res === 'Lumber' ? '#2d6a4f' : res === 'Brick' ? '#b44c27' : res === 'Wool' ? '#6b9d28' : res === 'Grain' ? '#c98a12' : '#516072' }}
+                    >
+                        {qty > 1 ? qty : ''}
+                    </span>
+                );
+            })}
+        </span>
+    );
+}

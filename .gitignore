@@ -1,0 +1,22 @@
+# .NET build outputs
+bin/
+obj/
+*.user
+*.suo
+.vs/
+
+# Node / Vite
+node_modules/
+dist/
+dist-ssr/
+.vercel/
+
+# Local databases
+*.db
+*.db-shm
+*.db-wal
+
+# Environment secrets
+.env
+.env.local
+.env.*.local
