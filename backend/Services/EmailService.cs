@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Text.Json;
 using MailKit;
 using MailKit.Net.Smtp;
 using MailKit.Security;
@@ -22,6 +23,7 @@ public class EmailService(
 {
     private const string ResendEndpoint = "https://api.resend.com/emails";
     private const string BrevoEndpoint = "https://api.brevo.com/v3/smtp/email";
+    private static readonly TimeSpan ProviderTimeout = TimeSpan.FromSeconds(15);
 
     private static string? FirstNonEmpty(params string?[] values) =>
         values.FirstOrDefault(v => !string.IsNullOrWhiteSpace(v))?.Trim();
@@ -96,6 +98,13 @@ public class EmailService(
         string emailKind,
         CancellationToken ct)
     {
+        var webhookUrl = FirstNonEmpty(config["EmailWebhook:Url"], config["EMAIL_WEBHOOK_URL"]);
+        if (webhookUrl != null)
+        {
+            await SendViaWebhookAsync(webhookUrl, toEmail, username, subject, plainText, htmlBody, emailKind, ct);
+            return;
+        }
+
         var brevoApiKey = FirstNonEmpty(config["Brevo:ApiKey"], config["BREVO_API_KEY"]);
         if (brevoApiKey != null)
         {
@@ -119,12 +128,75 @@ public class EmailService(
 
         if (env.IsDevelopment())
         {
-            logger.LogWarning("No Brevo, Resend, or SMTP email provider configured. [DEV EMAIL] Kind={Kind} To={Email} User={User} Code={Code}",
+            logger.LogWarning("No EmailWebhook, Brevo, Resend, or SMTP provider configured. [DEV EMAIL] Kind={Kind} To={Email} User={User} Code={Code}",
                 emailKind, toEmail, username, code);
             return;
         }
 
-        throw new InvalidOperationException("No email provider is configured for this environment. Set Brevo__ApiKey, Resend__ApiKey, or Smtp__Host.");
+        throw new InvalidOperationException("No email provider is configured for this environment. Set EmailWebhook__Url, Brevo__ApiKey, Resend__ApiKey, or Smtp__Host.");
+    }
+
+    private async Task SendViaWebhookAsync(
+        string webhookUrl,
+        string toEmail,
+        string toName,
+        string subject,
+        string plainText,
+        string htmlBody,
+        string emailKind,
+        CancellationToken ct)
+    {
+        var secret = FirstNonEmpty(config["EmailWebhook:Secret"], config["EMAIL_WEBHOOK_SECRET"]) ?? "";
+        var fromName = FirstNonEmpty(config["EmailWebhook:FromName"], config["Resend:FromName"], config["Smtp:FromName"], "HexSettlers")!;
+        var masked = MaskEmail(toEmail);
+
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeoutCts.CancelAfter(ProviderTimeout);
+
+        using var http = httpClientFactory.CreateClient("EmailWebhook");
+        using var req = new HttpRequestMessage(HttpMethod.Post, webhookUrl);
+        req.Content = JsonContent.Create(new
+        {
+            secret,
+            to = toEmail,
+            toName,
+            fromName,
+            subject,
+            text = plainText,
+            html = htmlBody
+        });
+
+        using var resp = await http.SendAsync(req, timeoutCts.Token);
+        var body = await resp.Content.ReadAsStringAsync(timeoutCts.Token);
+        if (!resp.IsSuccessStatusCode)
+        {
+            logger.LogError("EmailWebhook failed ({Kind}) for {Email} with HTTP {StatusCode}: {Error}",
+                emailKind, masked, (int)resp.StatusCode, body.Length > 300 ? body[..300] : body);
+            throw new InvalidOperationException($"Email delivery via EmailWebhook failed with HTTP {(int)resp.StatusCode}.");
+        }
+
+        if (!string.IsNullOrWhiteSpace(body) && body.TrimStart().StartsWith('{'))
+        {
+            try
+            {
+                using var doc = JsonDocument.Parse(body);
+                if (doc.RootElement.TryGetProperty("ok", out var okProp) &&
+                    okProp.ValueKind == JsonValueKind.False)
+                {
+                    var errMsg = doc.RootElement.TryGetProperty("error", out var errProp)
+                        ? errProp.GetString() ?? "Unknown webhook error"
+                        : "Webhook reported failure";
+                    logger.LogError("EmailWebhook rejected ({Kind}) for {Email}: {Error}", emailKind, masked, errMsg);
+                    throw new InvalidOperationException($"Email delivery via EmailWebhook failed: {errMsg}");
+                }
+            }
+            catch (JsonException)
+            {
+                // Ignore non-JSON success responses
+            }
+        }
+
+        logger.LogInformation("{Kind} email sent via EmailWebhook to {Email}", emailKind, masked);
     }
 
     private async Task SendViaBrevoAsync(
@@ -145,6 +217,9 @@ public class EmailService(
         var fromName = FirstNonEmpty(config["Brevo:FromName"], config["Smtp:FromName"], "HexSettlers")!;
         var masked = MaskEmail(toEmail);
 
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeoutCts.CancelAfter(ProviderTimeout);
+
         using var http = httpClientFactory.CreateClient("Brevo");
         using var req = new HttpRequestMessage(HttpMethod.Post, BrevoEndpoint);
         req.Headers.Add("api-key", apiKey);
@@ -158,10 +233,10 @@ public class EmailService(
             htmlContent = htmlBody
         });
 
-        using var resp = await http.SendAsync(req, ct);
+        using var resp = await http.SendAsync(req, timeoutCts.Token);
         if (!resp.IsSuccessStatusCode)
         {
-            var errBody = await resp.Content.ReadAsStringAsync(ct);
+            var errBody = await resp.Content.ReadAsStringAsync(timeoutCts.Token);
             logger.LogError("Brevo email API failed ({Kind}) for {Email} with HTTP {StatusCode}: {Error}",
                 emailKind, masked, (int)resp.StatusCode, errBody);
             throw new InvalidOperationException($"Email delivery via Brevo failed with HTTP {(int)resp.StatusCode}.");
@@ -184,6 +259,9 @@ public class EmailService(
         var fromHeader = fromEmail.Contains('<') ? fromEmail : $"{fromName} <{fromEmail}>";
         var masked = MaskEmail(toEmail);
 
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeoutCts.CancelAfter(ProviderTimeout);
+
         using var http = httpClientFactory.CreateClient("Resend");
         using var req = new HttpRequestMessage(HttpMethod.Post, ResendEndpoint);
         req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
@@ -196,10 +274,10 @@ public class EmailService(
             html = htmlBody
         });
 
-        using var resp = await http.SendAsync(req, ct);
+        using var resp = await http.SendAsync(req, timeoutCts.Token);
         if (!resp.IsSuccessStatusCode)
         {
-            var errBody = await resp.Content.ReadAsStringAsync(ct);
+            var errBody = await resp.Content.ReadAsStringAsync(timeoutCts.Token);
             logger.LogError("Resend email API failed ({Kind}) for {Email} with HTTP {StatusCode}: {Error}",
                 emailKind, masked, (int)resp.StatusCode, errBody);
             throw new InvalidOperationException($"Email delivery via Resend failed with HTTP {(int)resp.StatusCode}.");
@@ -231,14 +309,17 @@ public class EmailService(
         var bodyBuilder = new BodyBuilder { TextBody = plainText, HtmlBody = htmlBody };
         message.Body = bodyBuilder.ToMessageBody();
 
-        using var client = new SmtpClient();
-        var sslOption = port == 465 ? SecureSocketOptions.SslOnConnect : SecureSocketOptions.StartTls;
-        await client.ConnectAsync(host, port, sslOption, ct);
-        if (!string.IsNullOrWhiteSpace(user))
-            await client.AuthenticateAsync(user, pass, ct);
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeoutCts.CancelAfter(ProviderTimeout);
 
-        var result = await client.SendAsync(message, ct);
+        using var client = new SmtpClient { Timeout = (int)ProviderTimeout.TotalMilliseconds };
+        var sslOption = port == 465 ? SecureSocketOptions.SslOnConnect : SecureSocketOptions.StartTls;
+        await client.ConnectAsync(host, port, sslOption, timeoutCts.Token);
+        if (!string.IsNullOrWhiteSpace(user))
+            await client.AuthenticateAsync(user, pass, timeoutCts.Token);
+
+        var result = await client.SendAsync(message, timeoutCts.Token);
         logger.LogInformation("{Kind} email sent via SMTP to {Email} ({Response})", emailKind, masked, result.ResponseText);
-        await client.DisconnectAsync(true, ct);
+        await client.DisconnectAsync(true, timeoutCts.Token);
     }
 }

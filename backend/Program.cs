@@ -27,9 +27,25 @@ builder.Services.AddSignalR().AddJsonProtocol(o =>
     o.PayloadSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 
 // --- DATABASE (SQLite in dev / PostgreSQL in production) ---
-var rawConn = (builder.Configuration.GetConnectionString("Default") ?? "").Trim().Trim('"', '\'');
-if (string.IsNullOrWhiteSpace(rawConn))
-    rawConn = (Environment.GetEnvironmentVariable("DATABASE_URL") ?? "").Trim().Trim('"', '\'');
+var defaultConn = (builder.Configuration.GetConnectionString("Default") ?? "").Trim().Trim('"', '\'');
+var envDatabaseUrl = (Environment.GetEnvironmentVariable("DATABASE_URL") ?? "").Trim().Trim('"', '\'');
+var dbProvider = (builder.Configuration["Database:Provider"] ?? "").Trim();
+
+static bool IsPostgresConnectionString(string conn) =>
+    conn.StartsWith("postgres://", StringComparison.OrdinalIgnoreCase) ||
+    conn.StartsWith("postgresql://", StringComparison.OrdinalIgnoreCase) ||
+    conn.StartsWith("Host=", StringComparison.OrdinalIgnoreCase) ||
+    conn.StartsWith("Server=", StringComparison.OrdinalIgnoreCase);
+
+// Prefer PostgreSQL DATABASE_URL over a leftover SQLite ConnectionStrings:Default in production
+string rawConn;
+if (IsPostgresConnectionString(envDatabaseUrl) && !IsPostgresConnectionString(defaultConn))
+    rawConn = envDatabaseUrl;
+else if (!string.IsNullOrWhiteSpace(defaultConn))
+    rawConn = defaultConn;
+else
+    rawConn = envDatabaseUrl;
+
 if (string.IsNullOrWhiteSpace(rawConn))
 {
     if (builder.Environment.IsDevelopment())
@@ -38,14 +54,10 @@ if (string.IsNullOrWhiteSpace(rawConn))
         throw new InvalidOperationException("ConnectionStrings:Default (or DATABASE_URL) must be configured in production.");
 }
 
-var dbProvider = (builder.Configuration["Database:Provider"] ?? "").Trim();
 bool usePostgres =
     dbProvider.Equals("Postgres", StringComparison.OrdinalIgnoreCase) ||
     dbProvider.Equals("PostgreSQL", StringComparison.OrdinalIgnoreCase) ||
-    rawConn.StartsWith("postgres://", StringComparison.OrdinalIgnoreCase) ||
-    rawConn.StartsWith("postgresql://", StringComparison.OrdinalIgnoreCase) ||
-    rawConn.StartsWith("Host=", StringComparison.OrdinalIgnoreCase) ||
-    rawConn.StartsWith("Server=", StringComparison.OrdinalIgnoreCase);
+    IsPostgresConnectionString(rawConn);
 
 builder.Services.AddDbContext<AppDbContext>(o =>
 {
@@ -103,13 +115,15 @@ if (!builder.Environment.IsDevelopment() &&
      jwtKey.Contains("DEV_", StringComparison.OrdinalIgnoreCase)))
     throw new InvalidOperationException("Jwt:Key contains a development placeholder and must be replaced in production.");
 
+bool hasWebhook = !string.IsNullOrWhiteSpace(builder.Configuration["EmailWebhook:Url"]) ||
+                  !string.IsNullOrWhiteSpace(builder.Configuration["EMAIL_WEBHOOK_URL"]);
 bool hasBrevo = !string.IsNullOrWhiteSpace(builder.Configuration["Brevo:ApiKey"]) ||
                 !string.IsNullOrWhiteSpace(builder.Configuration["BREVO_API_KEY"]);
 bool hasResend = !string.IsNullOrWhiteSpace(builder.Configuration["Resend:ApiKey"]) ||
                  !string.IsNullOrWhiteSpace(builder.Configuration["RESEND_API_KEY"]);
 bool hasSmtp = !string.IsNullOrWhiteSpace(builder.Configuration["Smtp:Host"]);
-if (!builder.Environment.IsDevelopment() && !hasBrevo && !hasResend && !hasSmtp)
-    throw new InvalidOperationException("Configure Brevo__ApiKey, Resend__ApiKey, or Smtp__Host in production so verification emails can be sent.");
+if (!builder.Environment.IsDevelopment() && !hasWebhook && !hasBrevo && !hasResend && !hasSmtp)
+    throw new InvalidOperationException("Configure EmailWebhook__Url, Brevo__ApiKey, Resend__ApiKey, or Smtp__Host in production so verification emails can be sent.");
 
 var signingKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtKey));
 
@@ -207,15 +221,6 @@ using (var scope = app.Services.CreateScope())
         db.Database.Migrate();
     else
         db.Database.EnsureCreated();
-
-    if (db.Database.IsSqlite())
-    {
-        try
-        {
-            db.Database.ExecuteSqlRaw("ALTER TABLE \"MatchRecords\" DROP COLUMN \"WasTwoPlayerVariant\";");
-        }
-        catch { /* Column already removed on fresh or upgraded databases */ }
-    }
 
     await DatabaseSchemaMigrator.EnsureSchemaAndMigrateAsync(db, crypto, app.Logger);
 }

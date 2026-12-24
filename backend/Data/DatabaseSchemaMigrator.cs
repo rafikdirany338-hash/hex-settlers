@@ -54,6 +54,11 @@ public static class DatabaseSchemaMigrator
             );
             """, ct);
 
+        // Clean up legacy MatchRecords column without triggering error logs on fresh SQLite DBs
+        var matchCols = await GetSqliteColumnsAsync(db, "MatchRecords", ct);
+        if (matchCols.Contains("WasTwoPlayerVariant"))
+            await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "MatchRecords" DROP COLUMN "WasTwoPlayerVariant";""", ct);
+
         // Drop legacy plaintext unique indexes if present (replaced by blind-index unique indexes)
         await db.Database.ExecuteSqlRawAsync("""DROP INDEX IF EXISTS "IX_Users_Email";""", ct);
         await db.Database.ExecuteSqlRawAsync("""DROP INDEX IF EXISTS "IX_Users_Username";""", ct);

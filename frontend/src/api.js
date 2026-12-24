@@ -58,7 +58,24 @@ export async function apiFetch(path, options = {}) {
         headers.Authorization = `Bearer ${token}`;
     }
 
-    const res = await fetch(url, { ...options, headers, credentials: 'include' });
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 25000);
+    if (options.signal) {
+        if (options.signal.aborted) controller.abort();
+        else options.signal.addEventListener('abort', () => controller.abort(), { once: true });
+    }
+
+    let res;
+    try {
+        res = await fetch(url, { ...options, headers, credentials: 'include', signal: controller.signal });
+    } catch (err) {
+        if (err?.name === 'AbortError') {
+            throw new Error('Request timed out. The server may be waking up or email delivery hung — please try again.');
+        }
+        throw err;
+    } finally {
+        clearTimeout(timeoutId);
+    }
     const text = await res.text();
     let data = null;
     if (text) {

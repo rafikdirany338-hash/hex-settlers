@@ -253,4 +253,90 @@ public class EmailServiceTests
         Assert.DoesNotContain(logger.Entries, e => e.Message.Contains(secretKey, StringComparison.Ordinal));
         Assert.DoesNotContain(logger.Entries, e => e.Message.Contains("friend@gmail.com", StringComparison.OrdinalIgnoreCase));
     }
+
+    [Fact]
+    public async Task SendVerificationCode_WithEmailWebhook_TakesPriorityAndNeverLogsSecretOrOtp()
+    {
+        HttpMethod? capturedMethod = null;
+        Uri? capturedUri = null;
+        string? capturedBody = null;
+
+        var handler = new StubHttpMessageHandler(async (req, ct) =>
+        {
+            capturedMethod = req.Method;
+            capturedUri = req.RequestUri;
+            capturedBody = await req.Content!.ReadAsStringAsync(ct);
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("{\"ok\":true}", Encoding.UTF8, "application/json")
+            };
+        });
+
+        const string secret = "wh_secret_987654";
+        const string otp = "314159";
+        var config = BuildConfig(new()
+        {
+            ["EmailWebhook:Url"] = "https://script.google.com/macros/s/test-id/exec",
+            ["EmailWebhook:Secret"] = secret,
+            ["EmailWebhook:FromName"] = "HexSettlers",
+            ["Resend:ApiKey"] = "re_ignored"
+        });
+        var logger = new CapturingLogger<EmailService>();
+        var svc = new EmailService(
+            new StubHttpClientFactory(handler),
+            config,
+            new StubHostEnvironment(Environments.Production),
+            logger);
+
+        await svc.SendVerificationCodeAsync("friend@gmail.com", "Jad", otp);
+
+        Assert.Equal(HttpMethod.Post, capturedMethod);
+        Assert.Equal("https://script.google.com/macros/s/test-id/exec", capturedUri?.ToString());
+        Assert.NotNull(capturedBody);
+
+        using var doc = JsonDocument.Parse(capturedBody!);
+        var root = doc.RootElement;
+        Assert.Equal(secret, root.GetProperty("secret").GetString());
+        Assert.Equal("friend@gmail.com", root.GetProperty("to").GetString());
+        Assert.Contains(otp, root.GetProperty("subject").GetString());
+        Assert.Contains(otp, root.GetProperty("text").GetString());
+        Assert.Contains(otp, root.GetProperty("html").GetString());
+
+        Assert.DoesNotContain(logger.Entries, e => e.Message.Contains(otp, StringComparison.Ordinal));
+        Assert.DoesNotContain(logger.Entries, e => e.Message.Contains(secret, StringComparison.Ordinal));
+        Assert.DoesNotContain(logger.Entries, e => e.Message.Contains("friend@gmail.com", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task SendPasswordResetCode_WhenEmailWebhookReturnsOkFalse_ThrowsWithoutLeakingSecretOrOtp()
+    {
+        var handler = new StubHttpMessageHandler((_, _) => Task.FromResult(
+            new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("{\"ok\":false,\"error\":\"Unauthorized\"}", Encoding.UTF8, "application/json")
+            }));
+
+        const string secret = "wh_secret_fail";
+        const string otp = "271828";
+        var config = BuildConfig(new()
+        {
+            ["EmailWebhook:Url"] = "https://script.google.com/macros/s/test-id/exec",
+            ["EmailWebhook:Secret"] = secret
+        });
+        var logger = new CapturingLogger<EmailService>();
+        var svc = new EmailService(
+            new StubHttpClientFactory(handler),
+            config,
+            new StubHostEnvironment(Environments.Production),
+            logger);
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            svc.SendPasswordResetCodeAsync("friend@gmail.com", "Jad", otp));
+
+        Assert.Contains("Unauthorized", ex.Message);
+        Assert.DoesNotContain(secret, ex.Message);
+        Assert.DoesNotContain(otp, ex.Message);
+        Assert.DoesNotContain(logger.Entries, e => e.Message.Contains(secret, StringComparison.Ordinal));
+        Assert.DoesNotContain(logger.Entries, e => e.Message.Contains(otp, StringComparison.Ordinal));
+    }
 }
