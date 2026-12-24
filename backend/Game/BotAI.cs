@@ -322,13 +322,19 @@ public static class BotAI
     {
         var bot = s.Players[seat];
         if (offer.Want.Any(kv => bot.Hand[kv.Key] < kv.Value)) return false;
-        if (bot.BotDifficulty == BotDifficulty.Easy) return rng.NextDouble() < 0.65;
+        if (bot.BotDifficulty == BotDifficulty.Easy) return rng.NextDouble() < 0.70;
 
         int offererVp = CatanEngine.GetPublicVp(s, offer.FromSeat);
         if (bot.BotDifficulty == BotDifficulty.Hard && offererVp >= 8) return false; // Deny leader win
 
         int gain = offer.Give.Sum(kv => kv.Value * (bot.Hand[kv.Key] == 0 ? 2 : 1));
         int loss = offer.Want.Sum(kv => kv.Value * (bot.Hand[kv.Key] <= kv.Value ? 2 : 1));
-        return bot.BotDifficulty == BotDifficulty.Hard ? gain > loss : gain >= loss;
+
+        if (bot.BotDifficulty == BotDifficulty.Hard)
+            return offererVp >= 6 ? gain > loss : gain >= loss;
+
+        bool surplusFair = offer.Give.Values.Sum() >= offer.Want.Values.Sum() &&
+                           offer.Want.All(kv => bot.Hand[kv.Key] > 1);
+        return gain >= loss || surplusFair;
     }
 }

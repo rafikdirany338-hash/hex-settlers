@@ -1666,18 +1666,24 @@ button:disabled {
 }
 
 .stepper-ctrl button {
-    width: 16px;
-    height: 16px;
+    width: 22px;
+    height: 22px;
     flex-shrink: 0;
     padding: 0;
-    border-radius: 4px;
-    border: 1px solid var(--ivory-border);
+    border-radius: 5px;
+    border: 1px solid #b5a384;
     background: var(--ivory-mid);
+    color: var(--hud-bg);
     font-weight: 800;
-    font-size: 0.72rem;
+    font-size: 0.85rem;
     line-height: 1;
     display: grid;
     place-items: center;
+}
+
+.stepper-ctrl button:hover:not(:disabled) {
+    background: #fffbeb;
+    border-color: var(--amber);
 }
 
 /* Dev Cards */
@@ -1848,6 +1854,7 @@ button:disabled {
 .res-card-top {
     background: linear-gradient(180deg, var(--rc-light) 0%, var(--rc-main) 100%);
     color: #fff;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
     padding: 0.14rem 0.28rem;
     border-radius: 8px 8px 0 0;
     display: flex;
@@ -2497,6 +2504,12 @@ button:disabled {
 
     .hide-xs {
         display: none;
+    }
+
+    .stepper-ctrl button {
+        width: 26px;
+        height: 26px;
+        font-size: 0.95rem;
     }
 }
 

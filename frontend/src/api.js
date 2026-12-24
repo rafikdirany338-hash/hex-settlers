@@ -112,16 +112,16 @@ export const RES_META = {
     },
     Wool: {
         short: 'S',
-        color: '#6b9d28',
-        light: '#a0cc57',
+        color: '#4e7d19',
+        light: '#73a62b',
         dark: '#416314',
         bg: '#eef7df',
         label: 'Wool'
     },
     Grain: {
         short: 'G',
-        color: '#c98a12',
-        light: '#f0be4a',
+        color: '#b47608',
+        light: '#d99b1e',
         dark: '#855806',
         bg: '#fdf3d6',
         label: 'Grain'

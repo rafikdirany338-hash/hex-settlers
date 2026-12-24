@@ -497,8 +497,8 @@ export default function HexBoard({
                         <stop offset="100%" stopColor="#cfa763" />
                     </linearGradient>
                     <radialGradient id="chitGrad" cx="35%" cy="30%" r="75%">
-                        <stop offset="0%" stopColor="#fffdf5" />
-                        <stop offset="100%" stopColor="#e5cfa2" />
+                        <stop offset="0%" stopColor="#ffffff" />
+                        <stop offset="100%" stopColor="#f4ece0" />
                     </radialGradient>
                     <filter id="pieceShadow" x="-40%" y="-40%" width="180%" height="180%">
                         <feDropShadow dx="0" dy="2.2" stdDeviation="1.8" floodColor="#100904" floodOpacity="0.55" />
@@ -564,8 +564,8 @@ export default function HexBoard({
                                 <g transform="translate(-10, -13)">
                                     <ResourceIcon type={isGeneric ? 'Any' : hb.type} size={20} />
                                 </g>
-                                <rect x="-12" y="5.5" width="24" height="11" rx="4" fill={ringCol} stroke="#2a1b10" strokeWidth="1.2" />
-                                <text y="13.5" textAnchor="middle" fontSize="8.5" fontWeight="900" fill="#fffdf7" fontFamily="Nunito, sans-serif">
+                                <rect x="-13" y="5.5" width="26" height="12" rx="4" fill="#141c24" stroke={ringCol} strokeWidth="1.4" />
+                                <text y="14.5" textAnchor="middle" fontSize="9" fontWeight="800" fill="#ffffff" fontFamily="Plus Jakarta Sans, system-ui, sans-serif">
                                     {HARBOR_RATIO[hb.type]}
                                 </text>
                             </g>
@@ -619,19 +619,19 @@ export default function HexBoard({
 
                             {h.numberToken > 0 && (
                                 <g transform={`translate(${h.centerX}, ${h.centerY})`} filter="url(#pieceShadow)">
-                                    <circle r="20.5" fill="url(#chitGrad)" stroke={isRolled ? '#d97706' : '#5e4228'} strokeWidth={isRolled ? 2.8 : 2} />
-                                    <circle r="17.2" fill="none" stroke={isHot ? 'rgba(185,28,28,0.35)' : 'rgba(94,66,40,0.25)'} strokeWidth="1" />
+                                    <circle r="21" fill="url(#chitGrad)" stroke={isRolled ? '#d97706' : '#1e1b18'} strokeWidth={isRolled ? 3 : 2.3} />
+                                    <circle r="17.5" fill="none" stroke={isHot ? 'rgba(200,30,30,0.4)' : 'rgba(30,27,24,0.22)'} strokeWidth="1" />
                                     <text
-                                        y="3.5"
+                                        y="4"
                                         textAnchor="middle"
-                                        fontSize={isHot ? '16' : '14.5'}
+                                        fontSize={isHot ? '18' : '16.5'}
                                         fontWeight="800"
-                                        fontFamily="Cinzel, Georgia, serif"
-                                        fill={isHot ? '#b91c1c' : '#2a1b10'}
+                                        fontFamily="Plus Jakarta Sans, system-ui, sans-serif"
+                                        fill={isHot ? '#c81e1e' : '#0f172a'}
                                     >
                                         {h.numberToken}
                                     </text>
-                                    <text y="12.5" textAnchor="middle" fontSize="8" letterSpacing="0.8" fill={isHot ? '#b91c1c' : '#5c4028'}>
+                                    <text y="13.5" textAnchor="middle" fontSize="9.5" letterSpacing="1" fill={isHot ? '#c81e1e' : '#1e293b'}>
                                         {'•'.repeat(pips)}
                                     </text>
                                 </g>

@@ -299,6 +299,7 @@ export default function App() {
                     game={game}
                     hub={hub}
                     chat={chat}
+                    onError={showToast}
                     onLeave={() => { hub.invoke('LeaveActiveGame', game.gameId); setGame(null); setChat([]); apiFetch('/api/auth/me').then(setUser).catch(() => {}); }}
                 />
             ) : (

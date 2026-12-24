@@ -20,6 +20,8 @@ import {
 } from './Icons.jsx';
 
 const EMPTY_RES = () => ({ Lumber: 0, Brick: 0, Wool: 0, Grain: 0, Ore: 0 });
+const DEFAULT_GIVE_RES = 'Lumber';
+const DEFAULT_RECV_RES = 'Ore';
 
 function ResourceStepper({ map, onChange, maxMap, maxTotal = null, label }) {
     const curTotal = sumResources(map);
@@ -52,15 +54,15 @@ function isNarrowViewport() {
     return typeof window !== 'undefined' && window.innerWidth <= 960;
 }
 
-export default function GameView({ game, hub, chat, onLeave }) {
+export default function GameView({ game, hub, chat, onLeave, onError }) {
     const [tab, setTab] = useState('trade'); // trade | dev | log
     const [isViewportMobile, setIsViewportMobile] = useState(() => isNarrowViewport());
     const [previewMobile, setPreviewMobile] = useState(false);
     const isMobile = isViewportMobile || previewMobile;
     const [drawerOpen, setDrawerOpen] = useState(() => !isNarrowViewport());
     const [buildMode, setBuildMode] = useState(null); // null | road | settlement | city
-    const [giveRes, setGiveRes] = useState('Lumber');
-    const [recvRes, setRecvRes] = useState('Ore');
+    const [giveRes, setGiveRes] = useState(DEFAULT_GIVE_RES);
+    const [recvRes, setRecvRes] = useState(DEFAULT_RECV_RES);
     const [offerGive, setOfferGive] = useState(EMPTY_RES);
     const [offerWant, setOfferWant] = useState(EMPTY_RES);
     const [yop1, setYop1] = useState('Ore');
@@ -124,11 +126,45 @@ export default function GameView({ game, hub, chat, onLeave }) {
         });
     }
 
+    function resetTradeSelections() {
+        setOfferGive(EMPTY_RES());
+        setOfferWant(EMPTY_RES());
+        setGiveRes(DEFAULT_GIVE_RES);
+        setRecvRes(DEFAULT_RECV_RES);
+    }
+
+    // Reset trade selections whenever turn, phase, or active player changes
+    useEffect(() => {
+        resetTradeSelections();
+    }, [game.turnNumber, game.phase, game.currentSeat]);
+
+    // Clamp offerGive counts if player's hand shrinks (e.g. after building/stealing)
+    useEffect(() => {
+        const hand = game.players.find((p) => p.seat === game.mySeat)?.hand;
+        if (!hand) return;
+        setOfferGive((prev) => {
+            let changed = false;
+            const next = { ...prev };
+            for (const r of RESOURCES) {
+                const max = hand[r] ?? 0;
+                if ((next[r] ?? 0) > max) {
+                    next[r] = max;
+                    changed = true;
+                }
+            }
+            return changed ? next : prev;
+        });
+    }, [me?.hand, game.players, game.mySeat]);
+
     async function act(action) {
-        if (acting) return;
+        if (acting) return false;
         setActing(true);
         try {
             await hub.invoke('PerformAction', game.gameId, action);
+            return true;
+        } catch (err) {
+            onError?.(err?.message || 'Action failed.');
+            return false;
         } finally {
             setActing(false);
         }
@@ -164,10 +200,11 @@ export default function GameView({ game, hub, chat, onLeave }) {
         setDiscardMap(EMPTY_RES());
     }
 
-    function sendOffer() {
-        act({ type: 'OfferTrade', give: offerGive, want: offerWant });
-        setOfferGive(EMPTY_RES());
-        setOfferWant(EMPTY_RES());
+    async function sendOffer() {
+        const give = Object.fromEntries(Object.entries(offerGive).filter(([, v]) => v > 0));
+        const want = Object.fromEntries(Object.entries(offerWant).filter(([, v]) => v > 0));
+        const ok = await act({ type: 'OfferTrade', give, want });
+        if (ok) resetTradeSelections();
     }
 
     function sendChat(e) {
@@ -256,7 +293,10 @@ export default function GameView({ game, hub, chat, onLeave }) {
                                 type="button"
                                 className="btn-amber full"
                                 disabled={!canMaritime || acting}
-                                onClick={() => act({ type: 'MaritimeTrade', giveResource: giveRes, receiveResource: recvRes })}
+                                onClick={async () => {
+                                    const ok = await act({ type: 'MaritimeTrade', giveResource: giveRes, receiveResource: recvRes });
+                                    if (ok) resetTradeSelections();
+                                }}
                             >
                                 Swap {bankRate} {giveRes} → 1 {recvRes}
                             </button>
@@ -269,6 +309,16 @@ export default function GameView({ game, hub, chat, onLeave }) {
                             {offerHasOverlap && (
                                 <div className="muted-ink" style={{ color: '#8f1d14', fontSize: '0.76rem' }}>
                                     Remove overlapping resources from Give or Want.
+                                </div>
+                            )}
+                            {!isMyTurn && (
+                                <div className="muted-ink" style={{ fontSize: '0.76rem' }}>
+                                    Trade offers can be posted on your turn.
+                                </div>
+                            )}
+                            {isMyTurn && game.phase === 'RollDice' && (
+                                <div className="muted-ink" style={{ fontSize: '0.76rem' }}>
+                                    Roll the dice before trading.
                                 </div>
                             )}
                             <button
@@ -507,7 +557,15 @@ export default function GameView({ game, hub, chat, onLeave }) {
                                                     const pName = game.players.find((p) => p.seat === Number(seatStr))?.name;
                                                     if (ok === true) {
                                                         return (
-                                                            <button key={seatStr} className="btn-amber sm" disabled={acting} onClick={() => act({ type: 'ExecuteTrade', offerId: t.id, targetSeat: Number(seatStr) })}>
+                                                            <button
+                                                                key={seatStr}
+                                                                className="btn-amber sm"
+                                                                disabled={acting}
+                                                                onClick={async () => {
+                                                                    const done = await act({ type: 'ExecuteTrade', offerId: t.id, targetSeat: Number(seatStr) });
+                                                                    if (done) resetTradeSelections();
+                                                                }}
+                                                            >
                                                                 Swap w/ {pName}
                                                             </button>
                                                         );
@@ -518,10 +576,19 @@ export default function GameView({ game, hub, chat, onLeave }) {
                                                         </span>
                                                     );
                                                 })}
-                                                <button className="wood-btn sm" disabled={acting} onClick={() => act({ type: 'CancelTrade', offerId: t.id })}>Cancel</button>
+                                                <button
+                                                    className="wood-btn sm"
+                                                    disabled={acting}
+                                                    onClick={async () => {
+                                                        const done = await act({ type: 'CancelTrade', offerId: t.id });
+                                                        if (done) resetTradeSelections();
+                                                    }}
+                                                >
+                                                    {Object.values(t.responses).length > 0 && Object.values(t.responses).every((v) => v === false) ? 'Dismiss' : 'Cancel'}
+                                                </button>
                                             </div>
                                         ) : (
-                                            myResp === null ? (
+                                            myResp == null ? (
                                                 <div className="row" style={{ gap: '0.35rem' }}>
                                                     <button className="btn-emerald sm" disabled={acting} onClick={() => act({ type: 'RespondTrade', offerId: t.id, accept: true })}>Accept</button>
                                                     <button className="wood-btn sm" disabled={acting} onClick={() => act({ type: 'RespondTrade', offerId: t.id, accept: false })}>Decline</button>

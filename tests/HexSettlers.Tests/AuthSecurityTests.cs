@@ -1,4 +1,7 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using HexSettlers.Api.Data;
+using HexSettlers.Api.Game;
 using HexSettlers.Api.Services;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -205,5 +208,35 @@ public class AuthSecurityTests
             await db.SaveChangesAsync();
             Assert.Equal(1, await db.PasswordResetRequests.CountAsync());
         }
+    }
+
+    [Fact]
+    public void OfferTrade_SignalRStringEnumJson_DeserializesAndAppliesCleanly()
+    {
+        var opts = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        opts.Converters.Add(new JsonStringEnumConverter());
+
+        const string json = """{"type":"OfferTrade","give":{"Lumber":1},"want":{"Ore":1}}""";
+        var req = JsonSerializer.Deserialize<GameActionRequest>(json, opts);
+
+        Assert.NotNull(req);
+        Assert.Equal("OfferTrade", req!.Type);
+        Assert.Equal(1, req.Give![ResourceType.Lumber]);
+        Assert.Equal(1, req.Want![ResourceType.Ore]);
+
+        var rng = new Random(42);
+        var state = CatanEngine.CreateGame("trade-json-test",
+        [
+            (1, "Player", false, BotDifficulty.Medium),
+            (null, "Bot", true, BotDifficulty.Medium)
+        ], rng);
+        state.Phase = GamePhase.MainTurn;
+        state.CurrentSeat = 0;
+        state.Players[0].Hand[ResourceType.Lumber] = 2;
+        state.Players[1].Hand[ResourceType.Ore] = 2;
+
+        var result = CatanEngine.ApplyAction(state, 0, req, rng);
+        Assert.True(result.Ok);
+        Assert.Single(state.ActiveTrades);
     }
 }
