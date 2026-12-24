@@ -12,7 +12,11 @@ import {
     PathIcon,
     CardBackIcon,
     DevCardIcon,
-    CostPips
+    CostPips,
+    DesktopIcon,
+    MobileIcon,
+    PanelIcon,
+    LogOutIcon
 } from './Icons.jsx';
 
 const EMPTY_RES = () => ({ Lumber: 0, Brick: 0, Wool: 0, Grain: 0, Ore: 0 });
@@ -401,7 +405,7 @@ export default function GameView({ game, hub, chat, onLeave }) {
                             onClick={toggleMobilePreview}
                             title={previewMobile ? 'Switch back to desktop view' : 'Preview mobile layout'}
                         >
-                            {previewMobile ? '🖥 Desktop' : '📱 Mobile'}
+                            {previewMobile ? <><DesktopIcon size={14} /><span>Desktop</span></> : <><MobileIcon size={14} /><span>Mobile</span></>}
                         </button>
                     )}
                     {!isMobile && (
@@ -409,12 +413,15 @@ export default function GameView({ game, hub, chat, onLeave }) {
                             type="button"
                             className="wood-btn sm"
                             onClick={() => setDrawerOpen((v) => !v)}
+                            title={drawerOpen ? 'Hide side panel' : 'Show side panel'}
                         >
-                            {drawerOpen ? 'Hide' : 'Panel'}
+                            <PanelIcon size={14} />
+                            <span>{drawerOpen ? 'Hide' : 'Panel'}</span>
                         </button>
                     )}
-                    <button type="button" className="wood-btn sm danger-outline" onClick={onLeave}>
-                        Exit
+                    <button type="button" className="wood-btn sm danger-outline" onClick={onLeave} title="Leave match">
+                        <LogOutIcon size={14} />
+                        <span className="hide-xs">Exit</span>
                     </button>
                 </div>
             </header>

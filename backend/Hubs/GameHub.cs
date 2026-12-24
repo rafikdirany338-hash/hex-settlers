@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using HexSettlers.Api.Data;
 using HexSettlers.Api.Game;
 using HexSettlers.Api.Services;
 using Microsoft.AspNetCore.Authorization;
@@ -7,13 +8,26 @@ using Microsoft.AspNetCore.SignalR;
 namespace HexSettlers.Api.Hubs;
 
 [Authorize]
-public class GameHub(GameManager gm) : Hub
+public class GameHub(GameManager gm, IServiceScopeFactory scopeFactory) : Hub
 {
     private int CurrentUserId => int.Parse(Context.User!.FindFirstValue(ClaimTypes.NameIdentifier)!);
     private string CurrentUsername => Context.User!.FindFirstValue(ClaimTypes.Name)!;
 
     public override async Task OnConnectedAsync()
     {
+        using (var scope = scopeFactory.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var user = await db.Users.FindAsync(CurrentUserId);
+            var tokenStamp = Context.User?.FindFirstValue("sst");
+            if (user == null ||
+                (!string.IsNullOrEmpty(tokenStamp) && !string.Equals(tokenStamp, user.SecurityStamp, StringComparison.Ordinal)))
+            {
+                Context.Abort();
+                return;
+            }
+        }
+
         gm.TrackConnection(CurrentUserId, Context.ConnectionId);
         await base.OnConnectedAsync();
         await Clients.Others.SendAsync("PresenceChanged", new { userId = CurrentUserId, online = true });

@@ -151,4 +151,51 @@ public class EmailServiceTests
         await devSvc.SendVerificationCodeAsync("player@example.com", "Carol", "555111");
         Assert.Contains(devLogger.Entries, e => e.Message.Contains("[DEV EMAIL]", StringComparison.Ordinal) && e.Message.Contains("555111", StringComparison.Ordinal));
     }
+
+    [Fact]
+    public async Task SendPasswordResetCode_WithResendApiKey_PostsResetEmailAndNeverLogsCodeOrKey()
+    {
+        string? capturedBody = null;
+        string? capturedAuthParam = null;
+
+        var handler = new StubHttpMessageHandler(async (req, ct) =>
+        {
+            capturedAuthParam = req.Headers.Authorization?.Parameter;
+            capturedBody = await req.Content!.ReadAsStringAsync(ct);
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("{\"id\":\"msg_reset_1\"}", Encoding.UTF8, "application/json")
+            };
+        });
+
+        const string secretKey = "re_reset_secret_key";
+        const string otp = "914275";
+        var config = BuildConfig(new()
+        {
+            ["Resend:ApiKey"] = secretKey,
+            ["Resend:FromEmail"] = "verify@example.com",
+            ["Resend:FromName"] = "HexSettlers"
+        });
+        var logger = new CapturingLogger<EmailService>();
+        var svc = new EmailService(
+            new StubHttpClientFactory(handler),
+            config,
+            new StubHostEnvironment(Environments.Production),
+            logger);
+
+        await svc.SendPasswordResetCodeAsync("player@example.com", "Dana", otp);
+
+        Assert.Equal(secretKey, capturedAuthParam);
+        Assert.NotNull(capturedBody);
+        using var doc = JsonDocument.Parse(capturedBody!);
+        var root = doc.RootElement;
+        Assert.Contains("password reset", root.GetProperty("subject").GetString(), StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(otp, root.GetProperty("subject").GetString());
+        Assert.Contains(otp, root.GetProperty("text").GetString());
+        Assert.Contains("remains unchanged", root.GetProperty("text").GetString(), StringComparison.OrdinalIgnoreCase);
+
+        Assert.DoesNotContain(logger.Entries, e => e.Message.Contains(otp, StringComparison.Ordinal));
+        Assert.DoesNotContain(logger.Entries, e => e.Message.Contains(secretKey, StringComparison.Ordinal));
+        Assert.DoesNotContain(logger.Entries, e => e.Message.Contains("player@example.com", StringComparison.OrdinalIgnoreCase));
+    }
 }

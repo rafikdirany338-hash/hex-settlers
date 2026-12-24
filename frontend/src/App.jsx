@@ -1,14 +1,24 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import { apiFetch, createHubConnection } from './api.js';
+import { apiFetch, createHubConnection, setAuthToken, clearAuthToken } from './api.js';
 import AuthView from './components/AuthView.jsx';
 import LobbyView from './components/LobbyView.jsx';
 import GameView from './components/GameView.jsx';
-import { CrestLogo } from './components/Icons.jsx';
+import { CrestLogo, RefreshIcon, LogOutIcon } from './components/Icons.jsx';
+
+function isAuthError(err) {
+    const status = err?.status ?? err?.statusCode;
+    if (status === 401) return true;
+    const msg = String(err?.message || '');
+    return /\b401\b|unauthorized/i.test(msg);
+}
 
 export default function App() {
     const [authChecked, setAuthChecked] = useState(false);
     const [user, setUser] = useState(null);
     const [hub, setHub] = useState(null);
+    const [connPhase, setConnPhase] = useState('connecting'); // connecting | waking | error | connected
+    const [connError, setConnError] = useState('');
+    const [connRetryNonce, setConnRetryNonce] = useState(0);
     const [lobby, setLobby] = useState(null);
     const [publicLobbies, setPublicLobbies] = useState([]);
     const [queueStatus, setQueueStatus] = useState({ inQueue: false, playerCount: 0, queueSize: 0 });
@@ -20,21 +30,22 @@ export default function App() {
 
     const showToast = useCallback((msg) => {
         setToast(msg);
-        setTimeout(() => setToast((cur) => (cur === msg ? '' : cur)), 3800);
+        setTimeout(() => setToast((cur) => (cur === msg ? '' : cur)), 4200);
     }, []);
 
     const refreshFriends = useCallback(async () => {
         try { setFriendsData(await apiFetch('/api/friends')); } catch { /* ignore */ }
     }, []);
 
-    // Probe HttpOnly session cookie once on mount
+    // Probe session (Bearer token or HttpOnly cookie) once on mount
     useEffect(() => {
         let active = true;
         (async () => {
             try {
                 const me = await apiFetch('/api/auth/me');
                 if (active) setUser(me);
-            } catch {
+            } catch (err) {
+                if (err?.status === 401) clearAuthToken();
                 if (active) setUser(null);
             } finally {
                 if (active) setAuthChecked(true);
@@ -43,20 +54,41 @@ export default function App() {
         return () => { active = false; };
     }, []);
 
-    // Connect SignalR hub whenever a user is authenticated
+    // Connect SignalR hub whenever a user is authenticated (with cold-start waking UX & retries)
     const userId = user?.id ?? null;
     useEffect(() => {
         if (!userId) {
             setHub(null);
+            setConnPhase('connecting');
+            setConnError('');
             return;
         }
         let active = true;
         let conn;
+        let wakeTimer;
+
+        setHub(null);
+        setConnPhase('connecting');
+        setConnError('');
+
+        wakeTimer = setTimeout(() => {
+            if (active) setConnPhase((cur) => (cur === 'connecting' ? 'waking' : cur));
+        }, 4500);
+
+        const retryDelays = [0, 2500, 5000];
 
         (async () => {
             try {
                 await refreshFriends();
+            } catch { /* ignore non-blocking friends error */ }
+            if (!active) return;
+
+            for (let attempt = 0; attempt < retryDelays.length; attempt++) {
                 if (!active) return;
+                if (retryDelays[attempt] > 0) {
+                    await new Promise((r) => setTimeout(r, retryDelays[attempt]));
+                    if (!active) return;
+                }
 
                 conn = createHubConnection();
                 conn.on('Error', (msg) => showToast(msg));
@@ -74,26 +106,91 @@ export default function App() {
                         setLobby(null);
                     }
                 });
+                conn.onreconnecting(() => {
+                    if (active) showToast('Reconnecting to island server…');
+                });
+                conn.onreconnected(() => {
+                    if (active) {
+                        showToast('Reconnected!');
+                        refreshFriends();
+                    }
+                });
+                conn.onclose((err) => {
+                    if (!active) return;
+                    if (err && isAuthError(err)) {
+                        clearAuthToken();
+                        setUser(null);
+                        setHub(null);
+                        showToast('Your session expired. Please sign in again.');
+                        return;
+                    }
+                    if (err) {
+                        setHub(null);
+                        setConnPhase('error');
+                        setConnError('Lost connection to the island server.');
+                    }
+                });
 
-                await conn.start();
-                if (active) setHub(conn);
-            } catch {
-                if (active) showToast('Unable to connect to real-time server.');
+                try {
+                    await conn.start();
+                    if (!active) {
+                        conn.stop().catch(() => {});
+                        return;
+                    }
+                    clearTimeout(wakeTimer);
+                    setConnPhase('connected');
+                    setConnError('');
+                    setHub(conn);
+                    return;
+                } catch (err) {
+                    conn.stop().catch(() => {});
+                    conn = null;
+                    if (!active) return;
+
+                    if (isAuthError(err)) {
+                        clearTimeout(wakeTimer);
+                        clearAuthToken();
+                        setUser(null);
+                        setHub(null);
+                        setConnPhase('connecting');
+                        showToast('Your session expired. Please sign in again.');
+                        return;
+                    }
+
+                    if (attempt === retryDelays.length - 1) {
+                        clearTimeout(wakeTimer);
+                        setConnPhase('error');
+                        setConnError(
+                            'Could not reach the island server. Check your internet connection or try again in a moment.'
+                        );
+                    }
+                }
             }
         })();
 
         return () => {
             active = false;
-            if (conn) conn.stop();
+            clearTimeout(wakeTimer);
+            if (conn) conn.stop().catch(() => {});
         };
-    }, [userId, refreshFriends, showToast]);
+    }, [userId, connRetryNonce, refreshFriends, showToast]);
 
-    function handleAuthenticated(newUser) {
+    function handleAuthenticated(newUser, token) {
+        if (token) setAuthToken(token);
+        setConnPhase('connecting');
+        setConnError('');
         setUser(newUser);
         setAuthChecked(true);
     }
 
+    function retryConnection() {
+        setConnPhase('connecting');
+        setConnError('');
+        setConnRetryNonce((n) => n + 1);
+    }
+
     function logout() {
+        clearAuthToken();
         apiFetch('/api/auth/logout', { method: 'POST' }).catch(() => { /* ignore */ });
         setUser(null);
         setGame(null);
@@ -101,7 +198,9 @@ export default function App() {
         setChat([]);
         setInvite(null);
         setQueueStatus({ inQueue: false, playerCount: 0, queueSize: 0 });
-        if (hub) hub.stop();
+        setConnPhase('connecting');
+        setConnError('');
+        if (hub) hub.stop().catch(() => {});
         setHub(null);
     }
 
@@ -110,8 +209,9 @@ export default function App() {
             <div className="app-shell">
                 <div className="auth-stage">
                     <div className="connecting-card">
-                        <CrestLogo size={42} />
-                        <strong>Loading…</strong>
+                        <CrestLogo size={46} />
+                        <strong>Loading HexSettlers…</strong>
+                        <span className="connecting-spinner" aria-hidden="true" />
                     </div>
                 </div>
             </div>
@@ -124,29 +224,60 @@ export default function App() {
                 {user ? (
                     <div className="auth-stage">
                         <div className="connecting-card">
-                            <CrestLogo size={42} />
-                            <strong>Connecting to island server…</strong>
+                            <CrestLogo size={48} />
+                            {connPhase === 'error' ? (
+                                <>
+                                    <strong>Connection Interrupted</strong>
+                                    <p className="connecting-sub">{connError}</p>
+                                    <div className="connecting-actions">
+                                        <button type="button" className="btn-amber" onClick={retryConnection}>
+                                            <RefreshIcon size={15} /> Retry Connection
+                                        </button>
+                                        <button type="button" className="wood-btn" onClick={logout}>
+                                            <LogOutIcon size={15} /> Sign Out
+                                        </button>
+                                    </div>
+                                </>
+                            ) : (
+                                <>
+                                    <strong>Connecting to island server…</strong>
+                                    <span className="connecting-spinner" aria-hidden="true" />
+                                    {connPhase === 'waking' && (
+                                        <p className="connecting-sub">
+                                            Waking up island server — free hosting can take 20–40s on cold start.
+                                        </p>
+                                    )}
+                                    <div className="connecting-actions">
+                                        <button type="button" className="wood-btn sm" onClick={logout}>
+                                            <LogOutIcon size={14} /> Sign Out
+                                        </button>
+                                    </div>
+                                </>
+                            )}
                         </div>
                     </div>
                 ) : (
                     <AuthView onAuthenticated={handleAuthenticated} />
                 )}
+                {toast && <div className="toast-bar">{toast}</div>}
             </div>
         );
     }
 
     return (
         <div className="app-shell">
-            {/* Show main wood topbar in Lobby; GameView renders its own integrated tabletop bar */}
             {!game && (
                 <header className="lobby-topbar">
-                    <div className="row" style={{ gap: '0.6rem' }}>
-                        <CrestLogo size={34} />
+                    <div className="row" style={{ gap: '0.6rem', flexWrap: 'nowrap' }}>
+                        <CrestLogo size={32} />
                         <span className="brand-wordmark sm">HexSettlers</span>
                     </div>
-                    <div className="row" style={{ gap: '0.6rem' }}>
+                    <div className="row" style={{ gap: '0.55rem', flexWrap: 'nowrap' }}>
                         <span className="topbar-user">{user.username}</span>
-                        <button className="wood-btn sm" onClick={logout}>Log Out</button>
+                        <button type="button" className="wood-btn sm" onClick={logout}>
+                            <LogOutIcon size={14} />
+                            <span className="hide-xs">Log Out</span>
+                        </button>
                     </div>
                 </header>
             )}
@@ -157,8 +288,8 @@ export default function App() {
                         <strong>{invite.fromUsername}</strong> invited you to <strong>{invite.lobbyName}</strong> ({invite.maxPlayers}P)
                     </span>
                     <div className="row" style={{ gap: '0.45rem' }}>
-                        <button className="btn-amber sm" onClick={() => { hub.invoke('JoinLobby', invite.lobbyId); setInvite(null); }}>Join Table</button>
-                        <button className="wood-btn sm" onClick={() => setInvite(null)}>Dismiss</button>
+                        <button type="button" className="btn-amber sm" onClick={() => { hub.invoke('JoinLobby', invite.lobbyId); setInvite(null); }}>Join Table</button>
+                        <button type="button" className="wood-btn sm" onClick={() => setInvite(null)}>Dismiss</button>
                     </div>
                 </div>
             )}

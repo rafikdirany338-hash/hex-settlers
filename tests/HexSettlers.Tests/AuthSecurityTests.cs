@@ -1,0 +1,209 @@
+using HexSettlers.Api.Data;
+using HexSettlers.Api.Services;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.FileProviders;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging.Abstractions;
+using Xunit;
+
+namespace HexSettlers.Tests;
+
+public class AuthSecurityTests
+{
+    private sealed class StubHostEnvironment(string environmentName) : IHostEnvironment
+    {
+        public string EnvironmentName { get; set; } = environmentName;
+        public string ApplicationName { get; set; } = "HexSettlers.Api";
+        public string ContentRootPath { get; set; } = "";
+        public IFileProvider ContentRootFileProvider { get; set; } = new NullFileProvider();
+    }
+
+    private static PiiCryptoService CreateCrypto(Dictionary<string, string?>? overrides = null, string? env = null)
+    {
+        var values = overrides ?? new Dictionary<string, string?>
+        {
+            ["Security:EncryptionKey"] = "A_STRONG_TEST_ENCRYPTION_KEY_AT_LEAST_32_CHARS_LONG!",
+            ["Jwt:Key"] = "A_STRONG_TEST_JWT_KEY_THAT_IS_AT_LEAST_32_CHARS_LONG!"
+        };
+        var cfg = new ConfigurationBuilder().AddInMemoryCollection(values).Build();
+        return new PiiCryptoService(cfg, new StubHostEnvironment(env ?? Environments.Production), NullLogger<PiiCryptoService>.Instance);
+    }
+
+    [Fact]
+    public void EncryptDecrypt_RoundTripsWithUniqueNoncesAndPrefix()
+    {
+        var crypto = CreateCrypto();
+        const string email = "player@example.com";
+
+        var enc1 = crypto.Encrypt(email);
+        var enc2 = crypto.Encrypt(email);
+
+        Assert.StartsWith("enc:v1:", enc1, StringComparison.Ordinal);
+        Assert.StartsWith("enc:v1:", enc2, StringComparison.Ordinal);
+        Assert.NotEqual(enc1, enc2);
+        Assert.DoesNotContain(email, enc1, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(email, crypto.Decrypt(enc1));
+        Assert.Equal(email, crypto.Decrypt(enc2));
+        Assert.Equal(enc1, crypto.Encrypt(enc1)); // Idempotent if already encrypted
+    }
+
+    [Fact]
+    public void Decrypt_LegacyPlaintext_PassesThroughGracefully()
+    {
+        var crypto = CreateCrypto();
+        Assert.Equal("legacy@example.com", crypto.Decrypt("legacy@example.com"));
+        Assert.Equal("", crypto.Decrypt(""));
+        Assert.Equal("", crypto.Encrypt(""));
+    }
+
+    [Fact]
+    public void BlindIndexes_AreDeterministicAndCaseInsensitive_AndDistinctPerField()
+    {
+        var crypto = CreateCrypto();
+
+        var e1 = crypto.ComputeEmailHash("Player@Example.com");
+        var e2 = crypto.ComputeEmailHash("  player@example.com ");
+        var u1 = crypto.ComputeUsernameHash("SettlerOne");
+        var u2 = crypto.ComputeUsernameHash(" settlerone ");
+        var sameAsEmail = crypto.ComputeUsernameHash("player@example.com");
+
+        Assert.Equal(e1, e2);
+        Assert.Equal(u1, u2);
+        Assert.NotEqual(e1, sameAsEmail);
+    }
+
+    [Fact]
+    public void HashOtp_IsScopeBoundAndDeterministic()
+    {
+        var crypto = CreateCrypto();
+        var verifyHashA = crypto.HashOtp("123456", "verify:userA");
+        var verifyHashB = crypto.HashOtp("123456", "verify:userB");
+        var resetHashA = crypto.HashOtp("123456", "reset:userA");
+
+        Assert.Equal(verifyHashA, crypto.HashOtp(" 123456 ", "verify:userA"));
+        Assert.NotEqual(verifyHashA, verifyHashB);
+        Assert.NotEqual(verifyHashA, resetHashA);
+    }
+
+    [Fact]
+    public void Constructor_RejectsWeakOrPlaceholderKeyInProduction()
+    {
+        Assert.Throws<InvalidOperationException>(() => CreateCrypto(new()
+        {
+            ["Security:EncryptionKey"] = "too-short"
+        }, Environments.Production));
+
+        Assert.Throws<InvalidOperationException>(() => CreateCrypto(new()
+        {
+            ["Security:EncryptionKey"] = "DEV_ONLY_PLACEHOLDER_KEY_THAT_IS_OVER_32_CHARS!"
+        }, Environments.Production));
+    }
+
+    [Fact]
+    public async Task DatabaseSchemaMigrator_UpgradesLegacySqliteDbAndIsIdempotent()
+    {
+        await using var conn = new SqliteConnection("Data Source=:memory:");
+        await conn.OpenAsync();
+
+        // Simulate legacy database schema before EmailHash, UsernameHash, SecurityStamp & PasswordResetRequests
+        await using (var cmd = conn.CreateCommand())
+        {
+            cmd.CommandText = """
+                CREATE TABLE "Users" (
+                    "Id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+                    "Email" TEXT NOT NULL,
+                    "Username" TEXT NOT NULL,
+                    "PasswordHash" TEXT NOT NULL,
+                    "Wins" INTEGER NOT NULL,
+                    "GamesPlayed" INTEGER NOT NULL,
+                    "CreatedAtUtc" TEXT NOT NULL
+                );
+                CREATE UNIQUE INDEX "IX_Users_Email" ON "Users" ("Email");
+                CREATE UNIQUE INDEX "IX_Users_Username" ON "Users" ("Username");
+
+                CREATE TABLE "PendingRegistrations" (
+                    "Id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+                    "Email" TEXT NOT NULL,
+                    "Username" TEXT NOT NULL,
+                    "PasswordHash" TEXT NOT NULL,
+                    "CodeHash" TEXT NOT NULL,
+                    "ExpiresAtUtc" TEXT NOT NULL,
+                    "Attempts" INTEGER NOT NULL,
+                    "LastSentAtUtc" TEXT NOT NULL
+                );
+                CREATE UNIQUE INDEX "IX_PendingRegistrations_Email" ON "PendingRegistrations" ("Email");
+                CREATE UNIQUE INDEX "IX_PendingRegistrations_Username" ON "PendingRegistrations" ("Username");
+
+                CREATE TABLE "Friendships" (
+                    "Id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+                    "RequesterId" INTEGER NOT NULL,
+                    "AddresseeId" INTEGER NOT NULL,
+                    "Status" INTEGER NOT NULL,
+                    "CreatedAtUtc" TEXT NOT NULL
+                );
+
+                CREATE TABLE "MatchRecords" (
+                    "Id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+                    "GameId" TEXT NOT NULL,
+                    "WinnerUserId" INTEGER NULL,
+                    "WinnerName" TEXT NOT NULL,
+                    "PlayerCount" INTEGER NOT NULL,
+                    "FinishedAtUtc" TEXT NOT NULL
+                );
+
+                INSERT INTO "Users" ("Email", "Username", "PasswordHash", "Wins", "GamesPlayed", "CreatedAtUtc")
+                VALUES ('alice@example.com', 'Alice', 'bcrypt-hash-placeholder', 3, 5, '2026-01-01T00:00:00Z');
+
+                INSERT INTO "PendingRegistrations" ("Email", "Username", "PasswordHash", "CodeHash", "ExpiresAtUtc", "Attempts", "LastSentAtUtc")
+                VALUES ('bob@example.com', 'Bob', 'bcrypt-hash-2', 'code-hash', '2027-01-01T00:00:00Z', 0, '2026-01-01T00:00:00Z');
+
+                INSERT INTO "MatchRecords" ("GameId", "WinnerUserId", "WinnerName", "PlayerCount", "FinishedAtUtc")
+                VALUES ('game-1', 1, 'Alice', 4, '2026-01-02T00:00:00Z');
+                """;
+            await cmd.ExecuteNonQueryAsync();
+        }
+
+        var opts = new DbContextOptionsBuilder<AppDbContext>().UseSqlite(conn).Options;
+        var crypto = CreateCrypto();
+
+        await using (var db = new AppDbContext(opts))
+        {
+            await DatabaseSchemaMigrator.EnsureSchemaAndMigrateAsync(db, crypto, NullLogger.Instance);
+            // Second pass must be completely idempotent
+            await DatabaseSchemaMigrator.EnsureSchemaAndMigrateAsync(db, crypto, NullLogger.Instance);
+
+            var user = await db.Users.SingleAsync();
+            Assert.StartsWith("enc:v1:", user.Email, StringComparison.Ordinal);
+            Assert.StartsWith("enc:v1:", user.Username, StringComparison.Ordinal);
+            Assert.DoesNotContain("alice@example.com", user.Email, StringComparison.OrdinalIgnoreCase);
+            Assert.Equal("alice@example.com", crypto.Decrypt(user.Email));
+            Assert.Equal("Alice", crypto.Decrypt(user.Username));
+            Assert.Equal(crypto.ComputeEmailHash("alice@example.com"), user.EmailHash);
+            Assert.Equal(crypto.ComputeUsernameHash("Alice"), user.UsernameHash);
+            Assert.False(string.IsNullOrWhiteSpace(user.SecurityStamp));
+
+            var pending = await db.PendingRegistrations.SingleAsync();
+            Assert.StartsWith("enc:v1:", pending.Email, StringComparison.Ordinal);
+            Assert.Equal("bob@example.com", crypto.Decrypt(pending.Email));
+            Assert.Equal(crypto.ComputeEmailHash("bob@example.com"), pending.EmailHash);
+
+            var match = await db.MatchRecords.SingleAsync();
+            Assert.StartsWith("enc:v1:", match.WinnerName, StringComparison.Ordinal);
+            Assert.Equal("Alice", crypto.Decrypt(match.WinnerName));
+
+            // PasswordResetRequests table exists and supports CRUD
+            db.PasswordResetRequests.Add(new PasswordResetRequest
+            {
+                UserId = user.Id,
+                EmailHash = user.EmailHash,
+                CodeHash = crypto.HashOtp("999111", $"reset:{user.Id}"),
+                ExpiresAtUtc = DateTime.UtcNow.AddMinutes(10),
+                LastSentAtUtc = DateTime.UtcNow
+            });
+            await db.SaveChangesAsync();
+            Assert.Equal(1, await db.PasswordResetRequests.CountAsync());
+        }
+    }
+}

@@ -36,6 +36,7 @@ public class GameSession
 public class GameManager(
     IHubContext<GameHub> hubContext,
     IServiceScopeFactory scopeFactory,
+    IPiiCryptoService crypto,
     ILogger<GameManager> logger)
 {
     public ConcurrentDictionary<int, HashSet<string>> OnlineUsers { get; } = new();
@@ -511,7 +512,7 @@ public class GameManager(
         {
             GameId = gameId,
             WinnerUserId = winnerUserId,
-            WinnerName = winnerName,
+            WinnerName = crypto.Encrypt(winnerName),
             PlayerCount = count
         });
 

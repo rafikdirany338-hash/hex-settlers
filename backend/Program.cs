@@ -10,13 +10,13 @@ using HexSettlers.Api.Services;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Cors.Infrastructure;
 using Microsoft.AspNetCore.HttpOverrides;
-using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Npgsql;
 
 const string AuthCookieName = "hexsettlers_auth";
 const string CorsPolicyName = "FrontendCors";
+const int BcryptWorkFactor = 12;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -27,9 +27,9 @@ builder.Services.AddSignalR().AddJsonProtocol(o =>
     o.PayloadSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 
 // --- DATABASE (SQLite in dev / PostgreSQL in production) ---
-var rawConn = builder.Configuration.GetConnectionString("Default");
+var rawConn = (builder.Configuration.GetConnectionString("Default") ?? "").Trim().Trim('"', '\'');
 if (string.IsNullOrWhiteSpace(rawConn))
-    rawConn = Environment.GetEnvironmentVariable("DATABASE_URL") ?? "";
+    rawConn = (Environment.GetEnvironmentVariable("DATABASE_URL") ?? "").Trim().Trim('"', '\'');
 if (string.IsNullOrWhiteSpace(rawConn))
 {
     if (builder.Environment.IsDevelopment())
@@ -56,6 +56,7 @@ builder.Services.AddDbContext<AppDbContext>(o =>
 });
 
 builder.Services.AddHttpClient();
+builder.Services.AddSingleton<IPiiCryptoService, PiiCryptoService>();
 builder.Services.AddScoped<IEmailService, EmailService>();
 builder.Services.AddSingleton<GameManager>();
 
@@ -142,7 +143,7 @@ builder.Services.AddRateLimiter(o =>
             }));
 });
 
-// --- COOKIE-BASED JWT AUTH ---
+// --- DUAL BEARER + COOKIE JWT AUTH (supports mobile browsers that block 3rd-party cookies) ---
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(o =>
     {
@@ -160,8 +161,16 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
         {
             OnMessageReceived = ctx =>
             {
-                if (ctx.Request.Cookies.TryGetValue(AuthCookieName, out var cookieToken) &&
-                    !string.IsNullOrEmpty(cookieToken))
+                var authHeader = ctx.Request.Headers.Authorization.ToString();
+                if (!string.IsNullOrEmpty(authHeader) &&
+                    authHeader.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
+                {
+                    var bearer = authHeader["Bearer ".Length..].Trim();
+                    if (!string.IsNullOrEmpty(bearer))
+                        ctx.Token = bearer;
+                }
+                else if (ctx.Request.Cookies.TryGetValue(AuthCookieName, out var cookieToken) &&
+                         !string.IsNullOrEmpty(cookieToken))
                 {
                     ctx.Token = cookieToken;
                 }
@@ -180,9 +189,18 @@ builder.Services.AddAuthorization();
 var app = builder.Build();
 corsLogger = app.Logger;
 
+if (!app.Environment.IsDevelopment() && !usePostgres)
+{
+    app.Logger.LogError(
+        "CRITICAL: Running SQLite in Production! On Render or containerized hosts with ephemeral filesystems, " +
+        "all player accounts and data will be WIPED on every idle spin-down or redeploy. " +
+        "Attach a persistent PostgreSQL database (e.g. Render Postgres, Neon, or Supabase) and set DATABASE_URL.");
+}
+
 using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+    var crypto = scope.ServiceProvider.GetRequiredService<IPiiCryptoService>();
     if (db.Database.GetMigrations().Any())
         db.Database.Migrate();
     else
@@ -196,6 +214,8 @@ using (var scope = app.Services.CreateScope())
         }
         catch { /* Column already removed on fresh or upgraded databases */ }
     }
+
+    await DatabaseSchemaMigrator.EnsureSchemaAndMigrateAsync(db, crypto, app.Logger);
 }
 
 app.Logger.LogInformation("CORS policy '{Policy}' configured for {Count} origin(s): {Origins}",
@@ -229,15 +249,16 @@ app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 
-string HashOtp(string code) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(code)));
-
-string CreateJwt(User user)
+string CreateJwt(User user, IPiiCryptoService crypto)
 {
+    var username = crypto.Decrypt(user.Username);
+    var email = crypto.Decrypt(user.Email);
     var claims = new[]
     {
         new Claim(ClaimTypes.NameIdentifier, user.Id.ToString()),
-        new Claim(ClaimTypes.Name, user.Username),
-        new Claim(ClaimTypes.Email, user.Email)
+        new Claim(ClaimTypes.Name, username),
+        new Claim(ClaimTypes.Email, email),
+        new Claim("sst", user.SecurityStamp ?? "")
     };
     var hours = builder.Configuration.GetValue<int>("Jwt:ExpiryHours", 168);
     var token = new JwtSecurityToken(
@@ -248,6 +269,15 @@ string CreateJwt(User user)
         signingCredentials: new SigningCredentials(signingKey, SecurityAlgorithms.HmacSha256));
     return new JwtSecurityTokenHandler().WriteToken(token);
 }
+
+object ToUserDto(User user, IPiiCryptoService crypto) => new
+{
+    user.Id,
+    Username = crypto.Decrypt(user.Username),
+    Email = crypto.Decrypt(user.Email),
+    user.Wins,
+    user.GamesPlayed
+};
 
 CookieOptions BuildAuthCookieOptions(HttpContext httpCtx, TimeSpan? maxAge)
 {
@@ -275,33 +305,48 @@ CookieOptions BuildAuthCookieOptions(HttpContext httpCtx, TimeSpan? maxAge)
     return opts;
 }
 
-void SetAuthCookie(HttpContext httpCtx, User user)
+void SetAuthCookie(HttpContext httpCtx, string token)
 {
     var hours = builder.Configuration.GetValue<int>("Jwt:ExpiryHours", 168);
-    httpCtx.Response.Cookies.Append(AuthCookieName, CreateJwt(user), BuildAuthCookieOptions(httpCtx, TimeSpan.FromHours(hours)));
+    httpCtx.Response.Cookies.Append(AuthCookieName, token, BuildAuthCookieOptions(httpCtx, TimeSpan.FromHours(hours)));
+}
+
+static bool IsValidEmail(string email)
+{
+    if (string.IsNullOrWhiteSpace(email) || email.Length > 254)
+        return false;
+    var at = email.IndexOf('@');
+    if (at <= 0 || at != email.LastIndexOf('@') || at >= email.Length - 3)
+        return false;
+    var domain = email[(at + 1)..];
+    return domain.Contains('.') && !domain.StartsWith('.') && !domain.EndsWith('.');
 }
 
 // --- HEALTH ENDPOINT ---
 app.MapGet("/health", async (AppDbContext db, CancellationToken ct) =>
 {
     bool ok = await db.Database.CanConnectAsync(ct);
+    var provider = usePostgres ? "postgresql" : "sqlite";
     return ok
-        ? Results.Ok(new { status = "healthy", database = "ok", utc = DateTime.UtcNow })
-        : Results.Json(new { status = "unhealthy", database = "unreachable" }, statusCode: StatusCodes.Status503ServiceUnavailable);
+        ? Results.Ok(new { status = "healthy", database = "ok", databaseProvider = provider, persistentStorage = usePostgres, utc = DateTime.UtcNow })
+        : Results.Json(new { status = "unhealthy", database = "unreachable", databaseProvider = provider, persistentStorage = usePostgres }, statusCode: StatusCodes.Status503ServiceUnavailable);
 });
 
 // --- AUTH ENDPOINTS ---
-app.MapPost("/api/auth/register", async (RegisterReq req, AppDbContext db, IEmailService mail) =>
+app.MapPost("/api/auth/register", async (RegisterReq req, AppDbContext db, IEmailService mail, IPiiCryptoService crypto) =>
 {
     var email = (req.Email ?? "").Trim().ToLowerInvariant();
     var username = (req.Username ?? "").Trim();
     var password = req.Password ?? "";
-    if (!email.Contains('@') || username.Length < 3 || username.Length > 24 || password.Length < 8)
-        return Results.BadRequest(new { error = "Provide valid email, username (3-24 chars), and password (8+ chars)." });
+    if (!IsValidEmail(email) || username.Length < 3 || username.Length > 24 || password.Length < 8 || password.Length > 128)
+        return Results.BadRequest(new { error = "Provide a valid email, username (3-24 chars), and password (8-128 chars)." });
 
+    var emailHash = crypto.ComputeEmailHash(email);
+    var usernameHash = crypto.ComputeUsernameHash(username);
     var now = DateTime.UtcNow;
+
     var stalePendings = await db.PendingRegistrations
-        .Where(p => p.ExpiresAtUtc < now && (p.Email == email || p.Username.ToLower() == username.ToLower()))
+        .Where(p => p.ExpiresAtUtc < now && (p.EmailHash == emailHash || p.UsernameHash == usernameHash))
         .ToListAsync();
     if (stalePendings.Count > 0)
     {
@@ -309,15 +354,15 @@ app.MapPost("/api/auth/register", async (RegisterReq req, AppDbContext db, IEmai
         await db.SaveChangesAsync();
     }
 
-    if (await db.Users.AnyAsync(u => u.Email == email))
+    if (await db.Users.AnyAsync(u => u.EmailHash == emailHash))
         return Results.Conflict(new { error = "Email already registered." });
-    if (await db.Users.AnyAsync(u => u.Username.ToLower() == username.ToLower()))
+    if (await db.Users.AnyAsync(u => u.UsernameHash == usernameHash))
         return Results.Conflict(new { error = "Username already taken." });
-    if (await db.PendingRegistrations.AnyAsync(p => p.Email != email && p.Username.ToLower() == username.ToLower()))
+    if (await db.PendingRegistrations.AnyAsync(p => p.EmailHash != emailHash && p.UsernameHash == usernameHash))
         return Results.Conflict(new { error = "Username already taken." });
 
     var code = RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6");
-    var pending = await db.PendingRegistrations.FirstOrDefaultAsync(p => p.Email == email);
+    var pending = await db.PendingRegistrations.FirstOrDefaultAsync(p => p.EmailHash == emailHash);
     if (pending != null && (now - pending.LastSentAtUtc).TotalSeconds < 60)
         return Results.BadRequest(new { error = "Please wait 60 seconds before requesting another code." });
 
@@ -327,12 +372,18 @@ app.MapPost("/api/auth/register", async (RegisterReq req, AppDbContext db, IEmai
         : DateTime.UnixEpoch;
     if (pending == null)
     {
-        pending = new PendingRegistration { Email = email };
+        pending = new PendingRegistration
+        {
+            EmailHash = emailHash
+        };
         db.PendingRegistrations.Add(pending);
     }
-    pending.Username = username;
-    pending.PasswordHash = BCrypt.Net.BCrypt.HashPassword(password);
-    pending.CodeHash = HashOtp(code);
+    pending.Email = crypto.Encrypt(email);
+    pending.EmailHash = emailHash;
+    pending.Username = crypto.Encrypt(username);
+    pending.UsernameHash = usernameHash;
+    pending.PasswordHash = BCrypt.Net.BCrypt.HashPassword(password, workFactor: BcryptWorkFactor);
+    pending.CodeHash = crypto.HashOtp(code, $"verify:{emailHash}");
     pending.ExpiresAtUtc = now.AddMinutes(10);
     pending.Attempts = 0;
     pending.LastSentAtUtc = now;
@@ -352,7 +403,7 @@ app.MapPost("/api/auth/register", async (RegisterReq req, AppDbContext db, IEmai
     }
     catch (Exception ex)
     {
-        app.Logger.LogError(ex, "Failed to deliver verification email to {Email}", email);
+        app.Logger.LogError(ex, "Failed to deliver verification email to {Email}", crypto.MaskEmail(email));
         try
         {
             if (isNewPending)
@@ -363,7 +414,7 @@ app.MapPost("/api/auth/register", async (RegisterReq req, AppDbContext db, IEmai
         }
         catch (Exception rollbackEx)
         {
-            app.Logger.LogWarning(rollbackEx, "Failed to roll back pending registration timestamp for {Email}", email);
+            app.Logger.LogWarning(rollbackEx, "Failed to roll back pending registration timestamp for {Email}", crypto.MaskEmail(email));
         }
         return Results.Json(
             new { error = "Could not send verification email. Verify your email address or server email settings." },
@@ -375,28 +426,29 @@ app.MapPost("/api/auth/register", async (RegisterReq req, AppDbContext db, IEmai
     return Results.Ok(new { message = msg });
 }).RequireRateLimiting("auth-otp");
 
-app.MapPost("/api/auth/resend", async (ResendReq req, AppDbContext db, IEmailService mail) =>
+app.MapPost("/api/auth/resend", async (ResendReq req, AppDbContext db, IEmailService mail, IPiiCryptoService crypto) =>
 {
     var email = (req.Email ?? "").Trim().ToLowerInvariant();
-    var pending = await db.PendingRegistrations.FirstOrDefaultAsync(p => p.Email == email);
+    var emailHash = crypto.ComputeEmailHash(email);
+    var pending = await db.PendingRegistrations.FirstOrDefaultAsync(p => p.EmailHash == emailHash);
     if (pending == null) return Results.NotFound(new { error = "No pending registration for this email." });
     if ((DateTime.UtcNow - pending.LastSentAtUtc).TotalSeconds < 60)
         return Results.BadRequest(new { error = "Wait 60 seconds before resending." });
 
     var prevLastSent = DateTime.SpecifyKind(pending.LastSentAtUtc, DateTimeKind.Utc);
     var code = RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6");
-    pending.CodeHash = HashOtp(code);
+    pending.CodeHash = crypto.HashOtp(code, $"verify:{pending.EmailHash}");
     pending.ExpiresAtUtc = DateTime.UtcNow.AddMinutes(10);
     pending.Attempts = 0;
     pending.LastSentAtUtc = DateTime.UtcNow;
     await db.SaveChangesAsync();
     try
     {
-        await mail.SendVerificationCodeAsync(email, pending.Username, code);
+        await mail.SendVerificationCodeAsync(crypto.Decrypt(pending.Email), crypto.Decrypt(pending.Username), code);
     }
     catch (Exception ex)
     {
-        app.Logger.LogError(ex, "Failed to deliver verification email to {Email}", email);
+        app.Logger.LogError(ex, "Failed to deliver verification email to {Email}", crypto.MaskEmail(email));
         try
         {
             pending.LastSentAtUtc = prevLastSent;
@@ -404,7 +456,7 @@ app.MapPost("/api/auth/resend", async (ResendReq req, AppDbContext db, IEmailSer
         }
         catch (Exception rollbackEx)
         {
-            app.Logger.LogWarning(rollbackEx, "Failed to roll back resend timestamp for {Email}", email);
+            app.Logger.LogWarning(rollbackEx, "Failed to roll back resend timestamp for {Email}", crypto.MaskEmail(email));
         }
         return Results.Json(
             new { error = "Could not send verification email. Verify your email address or server email settings." },
@@ -413,10 +465,11 @@ app.MapPost("/api/auth/resend", async (ResendReq req, AppDbContext db, IEmailSer
     return Results.Ok(new { message = "New verification code sent." });
 }).RequireRateLimiting("auth-otp");
 
-app.MapPost("/api/auth/verify", async (VerifyReq req, HttpContext httpCtx, AppDbContext db) =>
+app.MapPost("/api/auth/verify", async (VerifyReq req, HttpContext httpCtx, AppDbContext db, IPiiCryptoService crypto) =>
 {
     var email = (req.Email ?? "").Trim().ToLowerInvariant();
-    var pending = await db.PendingRegistrations.FirstOrDefaultAsync(p => p.Email == email);
+    var emailHash = crypto.ComputeEmailHash(email);
+    var pending = await db.PendingRegistrations.FirstOrDefaultAsync(p => p.EmailHash == emailHash);
     if (pending == null) return Results.NotFound(new { error = "No pending registration found." });
     if (pending.ExpiresAtUtc < DateTime.UtcNow)
     {
@@ -427,7 +480,7 @@ app.MapPost("/api/auth/verify", async (VerifyReq req, HttpContext httpCtx, AppDb
     if (pending.Attempts >= 5)
         return Results.BadRequest(new { error = "Too many invalid attempts. Resend a new code." });
 
-    var inputHash = Encoding.UTF8.GetBytes(HashOtp((req.Code ?? "").Trim()));
+    var inputHash = Encoding.UTF8.GetBytes(crypto.HashOtp((req.Code ?? "").Trim(), $"verify:{pending.EmailHash}"));
     var storedHash = Encoding.UTF8.GetBytes(pending.CodeHash);
     if (!CryptographicOperations.FixedTimeEquals(inputHash, storedHash))
     {
@@ -436,7 +489,7 @@ app.MapPost("/api/auth/verify", async (VerifyReq req, HttpContext httpCtx, AppDb
         return Results.BadRequest(new { error = $"Invalid code. {5 - pending.Attempts} attempts remaining." });
     }
 
-    if (await db.Users.AnyAsync(u => u.Email == pending.Email || u.Username.ToLower() == pending.Username.ToLower()))
+    if (await db.Users.AnyAsync(u => u.EmailHash == pending.EmailHash || u.UsernameHash == pending.UsernameHash))
     {
         db.PendingRegistrations.Remove(pending);
         await db.SaveChangesAsync();
@@ -447,8 +500,11 @@ app.MapPost("/api/auth/verify", async (VerifyReq req, HttpContext httpCtx, AppDb
     var user = new User
     {
         Email = pending.Email,
+        EmailHash = pending.EmailHash,
         Username = pending.Username,
-        PasswordHash = pending.PasswordHash
+        UsernameHash = pending.UsernameHash,
+        PasswordHash = pending.PasswordHash,
+        SecurityStamp = Guid.NewGuid().ToString("N")
     };
     db.Users.Add(user);
     db.PendingRegistrations.Remove(pending);
@@ -461,31 +517,174 @@ app.MapPost("/api/auth/verify", async (VerifyReq req, HttpContext httpCtx, AppDb
         return Results.Conflict(new { error = "Email or username already registered." });
     }
 
-    SetAuthCookie(httpCtx, user);
+    var token = CreateJwt(user, crypto);
+    SetAuthCookie(httpCtx, token);
     return Results.Ok(new
     {
-        user = new { user.Id, user.Username, user.Email, user.Wins, user.GamesPlayed }
+        token,
+        user = ToUserDto(user, crypto)
     });
 }).RequireRateLimiting("auth-attempt");
 
-app.MapPost("/api/auth/login", async (LoginReq req, HttpContext httpCtx, AppDbContext db) =>
+app.MapPost("/api/auth/login", async (LoginReq req, HttpContext httpCtx, AppDbContext db, IPiiCryptoService crypto) =>
 {
     var identifier = (req.Identifier ?? "").Trim().ToLowerInvariant();
     if (string.IsNullOrEmpty(identifier) || string.IsNullOrEmpty(req.Password))
         return Results.Json(
             new { error = "Invalid username, email, or password." },
             statusCode: StatusCodes.Status401Unauthorized);
+
+    var emailHash = crypto.ComputeEmailHash(identifier);
+    var usernameHash = crypto.ComputeUsernameHash(identifier);
     var user = await db.Users.FirstOrDefaultAsync(u =>
-        u.Email == identifier || u.Username.ToLower() == identifier);
+        u.EmailHash == emailHash || u.UsernameHash == usernameHash);
     if (user == null || !BCrypt.Net.BCrypt.Verify(req.Password, user.PasswordHash))
         return Results.Json(
             new { error = "Invalid username, email, or password." },
             statusCode: StatusCodes.Status401Unauthorized);
 
-    SetAuthCookie(httpCtx, user);
+    var token = CreateJwt(user, crypto);
+    SetAuthCookie(httpCtx, token);
     return Results.Ok(new
     {
-        user = new { user.Id, user.Username, user.Email, user.Wins, user.GamesPlayed }
+        token,
+        user = ToUserDto(user, crypto)
+    });
+}).RequireRateLimiting("auth-attempt");
+
+app.MapPost("/api/auth/forgot-password", async (ForgotPasswordReq req, AppDbContext db, IEmailService mail, IPiiCryptoService crypto) =>
+{
+    var identifier = (req.Identifier ?? "").Trim().ToLowerInvariant();
+    if (string.IsNullOrWhiteSpace(identifier))
+        return Results.BadRequest(new { error = "Enter your email address or username." });
+
+    const string genericMessage = "If an account exists for that email or username, a 6-digit reset code has been sent.";
+    var devSuffix = app.Environment.IsDevelopment() ? " (Check backend console if SMTP/Resend is unset.)" : "";
+
+    var emailHash = crypto.ComputeEmailHash(identifier);
+    var usernameHash = crypto.ComputeUsernameHash(identifier);
+    var user = await db.Users.FirstOrDefaultAsync(u =>
+        u.EmailHash == emailHash || u.UsernameHash == usernameHash);
+
+    if (user == null)
+        return Results.Ok(new { message = genericMessage + devSuffix });
+
+    var now = DateTime.UtcNow;
+    var existing = await db.PasswordResetRequests.FirstOrDefaultAsync(r => r.UserId == user.Id);
+    if (existing != null && (now - existing.LastSentAtUtc).TotalSeconds < 60)
+        return Results.BadRequest(new { error = "Please wait 60 seconds before requesting another reset code." });
+
+    bool isNew = existing == null;
+    var prevLastSent = existing != null
+        ? DateTime.SpecifyKind(existing.LastSentAtUtc, DateTimeKind.Utc)
+        : DateTime.UnixEpoch;
+    var prevCodeHash = existing?.CodeHash ?? "";
+    var prevExpires = existing?.ExpiresAtUtc ?? DateTime.UnixEpoch;
+    var prevAttempts = existing?.Attempts ?? 0;
+
+    var code = RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6");
+    if (existing == null)
+    {
+        existing = new PasswordResetRequest { UserId = user.Id };
+        db.PasswordResetRequests.Add(existing);
+    }
+    existing.EmailHash = user.EmailHash;
+    existing.CodeHash = crypto.HashOtp(code, $"reset:{user.Id}");
+    existing.ExpiresAtUtc = now.AddMinutes(10);
+    existing.Attempts = 0;
+    existing.LastSentAtUtc = now;
+
+    await db.SaveChangesAsync();
+
+    var plainEmail = crypto.Decrypt(user.Email);
+    var plainUsername = crypto.Decrypt(user.Username);
+    try
+    {
+        await mail.SendPasswordResetCodeAsync(plainEmail, plainUsername, code);
+    }
+    catch (Exception ex)
+    {
+        app.Logger.LogError(ex, "Failed to deliver password reset email to {Email}", crypto.MaskEmail(plainEmail));
+        try
+        {
+            if (isNew)
+            {
+                db.PasswordResetRequests.Remove(existing);
+            }
+            else
+            {
+                existing.CodeHash = prevCodeHash;
+                existing.ExpiresAtUtc = prevExpires;
+                existing.Attempts = prevAttempts;
+                existing.LastSentAtUtc = prevLastSent;
+            }
+            await db.SaveChangesAsync();
+        }
+        catch (Exception rollbackEx)
+        {
+            app.Logger.LogWarning(rollbackEx, "Failed to roll back password reset request for user {UserId}", user.Id);
+        }
+        return Results.Json(
+            new { error = "Could not send password reset email. Verify server email settings and try again." },
+            statusCode: StatusCodes.Status502BadGateway);
+    }
+
+    return Results.Ok(new { message = genericMessage + devSuffix });
+}).RequireRateLimiting("auth-otp");
+
+app.MapPost("/api/auth/reset-password", async (ResetPasswordReq req, HttpContext httpCtx, AppDbContext db, IPiiCryptoService crypto) =>
+{
+    var identifier = (req.Identifier ?? "").Trim().ToLowerInvariant();
+    var code = (req.Code ?? "").Trim();
+    var newPassword = req.NewPassword ?? "";
+
+    if (string.IsNullOrWhiteSpace(identifier) || string.IsNullOrWhiteSpace(code))
+        return Results.BadRequest(new { error = "Enter your email/username and the 6-digit reset code." });
+    if (newPassword.Length < 8 || newPassword.Length > 128)
+        return Results.BadRequest(new { error = "New password must be between 8 and 128 characters." });
+
+    var emailHash = crypto.ComputeEmailHash(identifier);
+    var usernameHash = crypto.ComputeUsernameHash(identifier);
+    var user = await db.Users.FirstOrDefaultAsync(u =>
+        u.EmailHash == emailHash || u.UsernameHash == usernameHash);
+    if (user == null)
+        return Results.BadRequest(new { error = "Invalid or expired reset code." });
+
+    var resetReq = await db.PasswordResetRequests.FirstOrDefaultAsync(r => r.UserId == user.Id);
+    if (resetReq == null)
+        return Results.BadRequest(new { error = "Invalid or expired reset code." });
+
+    if (resetReq.ExpiresAtUtc < DateTime.UtcNow)
+    {
+        db.PasswordResetRequests.Remove(resetReq);
+        await db.SaveChangesAsync();
+        return Results.BadRequest(new { error = "Reset code expired. Please request a new code." });
+    }
+
+    if (resetReq.Attempts >= 5)
+        return Results.BadRequest(new { error = "Too many invalid attempts. Request a new reset code." });
+
+    var inputHash = Encoding.UTF8.GetBytes(crypto.HashOtp(code, $"reset:{user.Id}"));
+    var storedHash = Encoding.UTF8.GetBytes(resetReq.CodeHash);
+    if (!CryptographicOperations.FixedTimeEquals(inputHash, storedHash))
+    {
+        resetReq.Attempts++;
+        await db.SaveChangesAsync();
+        return Results.BadRequest(new { error = $"Invalid code. {5 - resetReq.Attempts} attempts remaining." });
+    }
+
+    user.PasswordHash = BCrypt.Net.BCrypt.HashPassword(newPassword, workFactor: BcryptWorkFactor);
+    user.SecurityStamp = Guid.NewGuid().ToString("N");
+    db.PasswordResetRequests.Remove(resetReq);
+    await db.SaveChangesAsync();
+
+    var token = CreateJwt(user, crypto);
+    SetAuthCookie(httpCtx, token);
+    return Results.Ok(new
+    {
+        token,
+        user = ToUserDto(user, crypto),
+        message = "Password updated successfully."
     });
 }).RequireRateLimiting("auth-attempt");
 
@@ -495,7 +694,7 @@ app.MapPost("/api/auth/logout", (HttpContext httpCtx) =>
     return Results.Ok(new { ok = true });
 });
 
-app.MapGet("/api/auth/me", async (ClaimsPrincipal cp, HttpContext httpCtx, AppDbContext db) =>
+app.MapGet("/api/auth/me", async (ClaimsPrincipal cp, HttpContext httpCtx, AppDbContext db, IPiiCryptoService crypto) =>
 {
     int id = int.Parse(cp.FindFirstValue(ClaimTypes.NameIdentifier)!);
     var user = await db.Users.FindAsync(id);
@@ -504,11 +703,20 @@ app.MapGet("/api/auth/me", async (ClaimsPrincipal cp, HttpContext httpCtx, AppDb
         httpCtx.Response.Cookies.Delete(AuthCookieName, BuildAuthCookieOptions(httpCtx, null));
         return Results.Json(new { error = "Session is no longer valid." }, statusCode: StatusCodes.Status401Unauthorized);
     }
-    return Results.Ok(new { user.Id, user.Username, user.Email, user.Wins, user.GamesPlayed });
+
+    var tokenStamp = cp.FindFirstValue("sst");
+    if (!string.IsNullOrEmpty(tokenStamp) &&
+        !string.Equals(tokenStamp, user.SecurityStamp, StringComparison.Ordinal))
+    {
+        httpCtx.Response.Cookies.Delete(AuthCookieName, BuildAuthCookieOptions(httpCtx, null));
+        return Results.Json(new { error = "Session expired due to a password change. Please sign in again." }, statusCode: StatusCodes.Status401Unauthorized);
+    }
+
+    return Results.Ok(ToUserDto(user, crypto));
 }).RequireAuthorization();
 
 // --- FRIENDS ENDPOINTS ---
-app.MapGet("/api/friends", async (ClaimsPrincipal cp, AppDbContext db, GameManager gm) =>
+app.MapGet("/api/friends", async (ClaimsPrincipal cp, AppDbContext db, GameManager gm, IPiiCryptoService crypto) =>
 {
     int myId = int.Parse(cp.FindFirstValue(ClaimTypes.NameIdentifier)!);
     var rows = await db.Friendships
@@ -522,20 +730,24 @@ app.MapGet("/api/friends", async (ClaimsPrincipal cp, AppDbContext db, GameManag
         friends = rows.Where(r => r.Status == FriendshipStatus.Accepted).Select(r =>
         {
             var oid = r.RequesterId == myId ? r.AddresseeId : r.RequesterId;
-            return new { friendshipId = r.Id, userId = oid, username = users[oid].Username, online = gm.IsOnline(oid) };
+            return new { friendshipId = r.Id, userId = oid, username = crypto.Decrypt(users[oid].Username), online = gm.IsOnline(oid) };
         }),
         incoming = rows.Where(r => r.Status == FriendshipStatus.Pending && r.AddresseeId == myId).Select(r =>
-            new { friendshipId = r.Id, userId = r.RequesterId, username = users[r.RequesterId].Username }),
+            new { friendshipId = r.Id, userId = r.RequesterId, username = crypto.Decrypt(users[r.RequesterId].Username) }),
         outgoing = rows.Where(r => r.Status == FriendshipStatus.Pending && r.RequesterId == myId).Select(r =>
-            new { friendshipId = r.Id, userId = r.AddresseeId, username = users[r.AddresseeId].Username })
+            new { friendshipId = r.Id, userId = r.AddresseeId, username = crypto.Decrypt(users[r.AddresseeId].Username) })
     });
 }).RequireAuthorization();
 
-app.MapPost("/api/friends/request", async (FriendReq req, ClaimsPrincipal cp, AppDbContext db, GameManager gm) =>
+app.MapPost("/api/friends/request", async (FriendReq req, ClaimsPrincipal cp, AppDbContext db, GameManager gm, IPiiCryptoService crypto) =>
 {
     int myId = int.Parse(cp.FindFirstValue(ClaimTypes.NameIdentifier)!);
-    var targetStr = req.Identifier.Trim().ToLowerInvariant();
-    var target = await db.Users.FirstOrDefaultAsync(u => u.Email == targetStr || u.Username.ToLower() == targetStr);
+    var targetStr = (req.Identifier ?? "").Trim().ToLowerInvariant();
+    if (string.IsNullOrEmpty(targetStr)) return Results.BadRequest(new { error = "Enter a username or email." });
+
+    var emailHash = crypto.ComputeEmailHash(targetStr);
+    var usernameHash = crypto.ComputeUsernameHash(targetStr);
+    var target = await db.Users.FirstOrDefaultAsync(u => u.EmailHash == emailHash || u.UsernameHash == usernameHash);
     if (target == null) return Results.NotFound(new { error = "Player not found." });
     if (target.Id == myId) return Results.BadRequest(new { error = "Cannot add yourself." });
 
@@ -581,8 +793,19 @@ app.MapDelete("/api/friends/{id:int}", async (int id, ClaimsPrincipal cp, AppDbC
     return Results.Ok();
 }).RequireAuthorization();
 
-app.MapGet("/api/matches", async (AppDbContext db) =>
-    await db.MatchRecords.OrderByDescending(m => m.FinishedAtUtc).Take(20).ToListAsync()).RequireAuthorization();
+app.MapGet("/api/matches", async (AppDbContext db, IPiiCryptoService crypto) =>
+{
+    var rows = await db.MatchRecords.OrderByDescending(m => m.FinishedAtUtc).Take(20).ToListAsync();
+    return rows.Select(m => new
+    {
+        m.Id,
+        m.GameId,
+        m.WinnerUserId,
+        WinnerName = crypto.Decrypt(m.WinnerName),
+        m.PlayerCount,
+        m.FinishedAtUtc
+    });
+}).RequireAuthorization();
 
 app.MapGet("/api/lobbies", (GameManager gm) => gm.GetPublicLobbies()).RequireAuthorization();
 
@@ -591,6 +814,7 @@ app.Run();
 
 static string NormalizePostgresConnectionString(string raw)
 {
+    raw = raw.Trim().Trim('"', '\'');
     if (!raw.StartsWith("postgres://", StringComparison.OrdinalIgnoreCase) &&
         !raw.StartsWith("postgresql://", StringComparison.OrdinalIgnoreCase))
         return raw;
@@ -628,4 +852,6 @@ record RegisterReq(string Email, string Username, string Password);
 record ResendReq(string Email);
 record VerifyReq(string Email, string Code);
 record LoginReq(string Identifier, string Password);
+record ForgotPasswordReq(string Identifier);
+record ResetPasswordReq(string Identifier, string Code, string NewPassword);
 record FriendReq(string Identifier);
