@@ -183,6 +183,14 @@ export default function App() {
         setAuthChecked(true);
     }
 
+    function handleAccountUpdated(updatedUser, token, reconnectHub = false) {
+        if (token) setAuthToken(token);
+        if (updatedUser) setUser(updatedUser);
+        if (reconnectHub) {
+            setConnRetryNonce((n) => n + 1);
+        }
+    }
+
     function retryConnection() {
         setConnPhase('connecting');
         setConnError('');
@@ -311,6 +319,7 @@ export default function App() {
                     queueStatus={queueStatus}
                     friendsData={friendsData}
                     refreshFriends={refreshFriends}
+                    onAccountUpdated={handleAccountUpdated}
                 />
             )}
 

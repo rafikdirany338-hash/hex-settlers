@@ -116,6 +116,24 @@ public class GameManager(
         return null;
     }
 
+    public LobbyRoom? UpdateLobbyUsername(int userId, string newUsername)
+    {
+        foreach (var l in Lobbies.Values)
+        {
+            lock (l)
+            {
+                var slot = l.Slots.FirstOrDefault(s => s.UserId == userId);
+                if (slot == null) continue;
+                var oldName = slot.Name;
+                slot.Name = newUsername;
+                if (l.HostUserId == userId && l.Name == $"{oldName}'s Table")
+                    l.Name = $"{newUsername}'s Table";
+                return CloneLobby(l);
+            }
+        }
+        return null;
+    }
+
     public (bool Ok, string? Error, LobbyRoom? Room, string? LeftLobbyId, LobbyRoom? OldRoom) CreateLobby(
         int hostId, string hostName, int maxPlayers, bool isPrivate, string? name)
     {

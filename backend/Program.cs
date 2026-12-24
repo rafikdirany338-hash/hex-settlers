@@ -722,6 +722,211 @@ app.MapGet("/api/auth/me", async (ClaimsPrincipal cp, HttpContext httpCtx, AppDb
     return Results.Ok(ToUserDto(user, crypto));
 }).RequireAuthorization();
 
+app.MapPost("/api/auth/change-username", async (
+    ChangeUsernameReq req,
+    ClaimsPrincipal cp,
+    HttpContext httpCtx,
+    AppDbContext db,
+    GameManager gm,
+    IPiiCryptoService crypto) =>
+{
+    var newUsername = (req.NewUsername ?? "").Trim();
+    if (newUsername.Length < 3 || newUsername.Length > 24)
+        return Results.BadRequest(new { error = "Username must be between 3 and 24 characters." });
+
+    int id = int.Parse(cp.FindFirstValue(ClaimTypes.NameIdentifier)!);
+    var user = await db.Users.FindAsync(id);
+    if (user == null)
+        return Results.Json(new { error = "Session is no longer valid." }, statusCode: StatusCodes.Status401Unauthorized);
+
+    var tokenStamp = cp.FindFirstValue("sst");
+    if (!string.IsNullOrEmpty(tokenStamp) &&
+        !string.Equals(tokenStamp, user.SecurityStamp, StringComparison.Ordinal))
+        return Results.Json(new { error = "Session expired. Please sign in again." }, statusCode: StatusCodes.Status401Unauthorized);
+
+    var currentPlain = crypto.Decrypt(user.Username);
+    var newHash = crypto.ComputeUsernameHash(newUsername);
+    if (newHash == user.UsernameHash && string.Equals(currentPlain, newUsername, StringComparison.Ordinal))
+        return Results.BadRequest(new { error = "That is already your current username." });
+
+    if (newHash != user.UsernameHash)
+    {
+        var now = DateTime.UtcNow;
+        if (await db.Users.AnyAsync(u => u.Id != user.Id && u.UsernameHash == newHash))
+            return Results.Conflict(new { error = "Username already taken." });
+        if (await db.PendingRegistrations.AnyAsync(p => p.ExpiresAtUtc >= now && p.UsernameHash == newHash))
+            return Results.Conflict(new { error = "Username already taken." });
+    }
+
+    user.Username = crypto.Encrypt(newUsername);
+    user.UsernameHash = newHash;
+    try
+    {
+        await db.SaveChangesAsync();
+    }
+    catch (DbUpdateException)
+    {
+        return Results.Conflict(new { error = "Username already taken." });
+    }
+
+    gm.UpdateLobbyUsername(user.Id, newUsername);
+
+    var token = CreateJwt(user, crypto);
+    SetAuthCookie(httpCtx, token);
+    return Results.Ok(new
+    {
+        token,
+        user = ToUserDto(user, crypto),
+        message = "Username updated successfully."
+    });
+}).RequireAuthorization().RequireRateLimiting("auth-attempt");
+
+app.MapPost("/api/auth/change-password/request", async (
+    ClaimsPrincipal cp,
+    AppDbContext db,
+    IEmailService mail,
+    IPiiCryptoService crypto) =>
+{
+    int id = int.Parse(cp.FindFirstValue(ClaimTypes.NameIdentifier)!);
+    var user = await db.Users.FindAsync(id);
+    if (user == null)
+        return Results.Json(new { error = "Session is no longer valid." }, statusCode: StatusCodes.Status401Unauthorized);
+
+    var tokenStamp = cp.FindFirstValue("sst");
+    if (!string.IsNullOrEmpty(tokenStamp) &&
+        !string.Equals(tokenStamp, user.SecurityStamp, StringComparison.Ordinal))
+        return Results.Json(new { error = "Session expired. Please sign in again." }, statusCode: StatusCodes.Status401Unauthorized);
+
+    var now = DateTime.UtcNow;
+    var existing = await db.PasswordResetRequests.FirstOrDefaultAsync(r => r.UserId == user.Id);
+    if (existing != null && (now - existing.LastSentAtUtc).TotalSeconds < 60)
+        return Results.BadRequest(new { error = "Please wait 60 seconds before requesting another verification code." });
+
+    bool isNew = existing == null;
+    var prevLastSent = existing != null ? DateTime.SpecifyKind(existing.LastSentAtUtc, DateTimeKind.Utc) : DateTime.UnixEpoch;
+    var prevCodeHash = existing?.CodeHash ?? "";
+    var prevExpires = existing?.ExpiresAtUtc ?? DateTime.UnixEpoch;
+    var prevAttempts = existing?.Attempts ?? 0;
+
+    var code = RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6");
+    if (existing == null)
+    {
+        existing = new PasswordResetRequest { UserId = user.Id };
+        db.PasswordResetRequests.Add(existing);
+    }
+    existing.EmailHash = user.EmailHash;
+    existing.CodeHash = crypto.HashOtp(code, $"pwdchange:{user.Id}");
+    existing.ExpiresAtUtc = now.AddMinutes(10);
+    existing.Attempts = 0;
+    existing.LastSentAtUtc = now;
+
+    await db.SaveChangesAsync();
+
+    var plainEmail = crypto.Decrypt(user.Email);
+    var plainUsername = crypto.Decrypt(user.Username);
+    try
+    {
+        await mail.SendPasswordResetCodeAsync(plainEmail, plainUsername, code);
+    }
+    catch (Exception ex)
+    {
+        app.Logger.LogError(ex, "Failed to deliver password change verification email to {Email}", crypto.MaskEmail(plainEmail));
+        try
+        {
+            if (isNew)
+            {
+                db.PasswordResetRequests.Remove(existing);
+            }
+            else
+            {
+                existing.CodeHash = prevCodeHash;
+                existing.ExpiresAtUtc = prevExpires;
+                existing.Attempts = prevAttempts;
+                existing.LastSentAtUtc = prevLastSent;
+            }
+            await db.SaveChangesAsync();
+        }
+        catch (Exception rollbackEx)
+        {
+            app.Logger.LogWarning(rollbackEx, "Failed to roll back password change request for user {UserId}", user.Id);
+        }
+        return Results.Json(
+            new { error = "Could not send verification email. Verify server email settings and try again." },
+            statusCode: StatusCodes.Status502BadGateway);
+    }
+
+    var msg = app.Environment.IsDevelopment()
+        ? "6-digit verification code sent to your email. (Check backend console if email provider is unset.)"
+        : "6-digit verification code sent to your email.";
+    return Results.Ok(new { message = msg });
+}).RequireAuthorization().RequireRateLimiting("auth-otp");
+
+app.MapPost("/api/auth/change-password/confirm", async (
+    ChangePasswordConfirmReq req,
+    ClaimsPrincipal cp,
+    HttpContext httpCtx,
+    AppDbContext db,
+    IPiiCryptoService crypto) =>
+{
+    var code = (req.Code ?? "").Trim();
+    var newPassword = req.NewPassword ?? "";
+    var confirmPassword = req.ConfirmPassword ?? "";
+
+    if (string.IsNullOrWhiteSpace(code))
+        return Results.BadRequest(new { error = "Enter the 6-digit verification code." });
+    if (newPassword.Length < 8 || newPassword.Length > 128)
+        return Results.BadRequest(new { error = "New password must be between 8 and 128 characters." });
+    if (!string.Equals(newPassword, confirmPassword, StringComparison.Ordinal))
+        return Results.BadRequest(new { error = "Passwords do not match." });
+
+    int id = int.Parse(cp.FindFirstValue(ClaimTypes.NameIdentifier)!);
+    var user = await db.Users.FindAsync(id);
+    if (user == null)
+        return Results.Json(new { error = "Session is no longer valid." }, statusCode: StatusCodes.Status401Unauthorized);
+
+    var tokenStamp = cp.FindFirstValue("sst");
+    if (!string.IsNullOrEmpty(tokenStamp) &&
+        !string.Equals(tokenStamp, user.SecurityStamp, StringComparison.Ordinal))
+        return Results.Json(new { error = "Session expired. Please sign in again." }, statusCode: StatusCodes.Status401Unauthorized);
+
+    var resetReq = await db.PasswordResetRequests.FirstOrDefaultAsync(r => r.UserId == user.Id);
+    if (resetReq == null)
+        return Results.BadRequest(new { error = "Request a verification code first." });
+
+    if (resetReq.ExpiresAtUtc < DateTime.UtcNow)
+    {
+        db.PasswordResetRequests.Remove(resetReq);
+        await db.SaveChangesAsync();
+        return Results.BadRequest(new { error = "Verification code expired. Please request a new code." });
+    }
+
+    if (resetReq.Attempts >= 5)
+        return Results.BadRequest(new { error = "Too many invalid attempts. Request a new code." });
+
+    var inputHash = Encoding.UTF8.GetBytes(crypto.HashOtp(code, $"pwdchange:{user.Id}"));
+    var storedHash = Encoding.UTF8.GetBytes(resetReq.CodeHash);
+    if (!CryptographicOperations.FixedTimeEquals(inputHash, storedHash))
+    {
+        resetReq.Attempts++;
+        await db.SaveChangesAsync();
+        return Results.BadRequest(new { error = $"Invalid code. {5 - resetReq.Attempts} attempts remaining." });
+    }
+
+    user.PasswordHash = BCrypt.Net.BCrypt.HashPassword(newPassword, workFactor: BcryptWorkFactor);
+    user.SecurityStamp = Guid.NewGuid().ToString("N");
+    db.PasswordResetRequests.Remove(resetReq);
+    await db.SaveChangesAsync();
+
+    var token = CreateJwt(user, crypto);
+    SetAuthCookie(httpCtx, token);
+    return Results.Ok(new
+    {
+        token,
+        user = ToUserDto(user, crypto),
+        message = "Password updated successfully."
+    });
+}).RequireAuthorization().RequireRateLimiting("auth-attempt");
+
 // --- FRIENDS ENDPOINTS ---
 app.MapGet("/api/friends", async (ClaimsPrincipal cp, AppDbContext db, GameManager gm, IPiiCryptoService crypto) =>
 {
@@ -861,4 +1066,6 @@ record VerifyReq(string Email, string Code);
 record LoginReq(string Identifier, string Password);
 record ForgotPasswordReq(string Identifier);
 record ResetPasswordReq(string Identifier, string Code, string NewPassword);
+record ChangeUsernameReq(string NewUsername);
+record ChangePasswordConfirmReq(string Code, string NewPassword, string ConfirmPassword);
 record FriendReq(string Identifier);

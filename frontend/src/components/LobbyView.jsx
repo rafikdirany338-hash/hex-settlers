@@ -1,6 +1,16 @@
 import React, { useState } from 'react';
 import { apiFetch } from '../api.js';
-import { CrownIcon, ShieldIcon, PieceIcon, CopyIcon, CheckIcon, UsersIcon } from './Icons.jsx';
+import {
+    CrownIcon,
+    ShieldIcon,
+    PieceIcon,
+    CopyIcon,
+    CheckIcon,
+    UsersIcon,
+    KeyIcon,
+    EyeIcon,
+    EyeOffIcon
+} from './Icons.jsx';
 
 function botTierLabel(diff) {
     if (diff === 'Easy') return 'Rookie';
@@ -9,8 +19,34 @@ function botTierLabel(diff) {
     return diff;
 }
 
+function PasswordInput({ value, onChange, placeholder, autoComplete, required = true }) {
+    const [show, setShow] = useState(false);
+    return (
+        <div className="password-wrap">
+            <input
+                className="parchment-input"
+                type={show ? 'text' : 'password'}
+                placeholder={placeholder}
+                autoComplete={autoComplete}
+                value={value}
+                onChange={onChange}
+                required={required}
+            />
+            <button
+                type="button"
+                className="pw-toggle"
+                onClick={() => setShow((s) => !s)}
+                aria-label={show ? 'Hide password' : 'Show password'}
+                tabIndex={-1}
+            >
+                {show ? <EyeOffIcon size={17} /> : <EyeIcon size={17} />}
+            </button>
+        </div>
+    );
+}
+
 export default function LobbyView({
-    user, hub, lobby, publicLobbies, queueStatus, friendsData, refreshFriends
+    user, hub, lobby, publicLobbies, queueStatus, friendsData, refreshFriends, onAccountUpdated
 }) {
     const [maxPlayers, setMaxPlayers] = useState(4);
     const [isPrivate, setIsPrivate] = useState(false);
@@ -18,8 +54,24 @@ export default function LobbyView({
     const [botDiff, setBotDiff] = useState('Medium');
     const [friendInput, setFriendInput] = useState('');
     const [friendMsg, setFriendMsg] = useState('');
-    const [mobileTab, setMobileTab] = useState('play'); // play | friends
+    const [mobileTab, setMobileTab] = useState('play'); // play | friends | account
+    const [desktopTab, setDesktopTab] = useState('hall'); // hall | account
     const [copiedCode, setCopiedCode] = useState(false);
+
+    // Account: Change Username state
+    const [newUsername, setNewUsername] = useState(user.username || '');
+    const [usernameBusy, setUsernameBusy] = useState(false);
+    const [usernameErr, setUsernameErr] = useState('');
+    const [usernameMsg, setUsernameMsg] = useState('');
+
+    // Account: Change Password state (new password entered twice + email OTP)
+    const [pwdStep, setPwdStep] = useState('form'); // form | verify
+    const [newPassword, setNewPassword] = useState('');
+    const [confirmPassword, setConfirmPassword] = useState('');
+    const [pwdCode, setPwdCode] = useState('');
+    const [pwdBusy, setPwdBusy] = useState(false);
+    const [pwdErr, setPwdErr] = useState('');
+    const [pwdMsg, setPwdMsg] = useState('');
 
     async function addFriend(e) {
         e.preventDefault();
@@ -54,12 +106,227 @@ export default function LobbyView({
         setTimeout(() => setCopiedCode(false), 1800);
     }
 
+    async function handleSaveUsername(e) {
+        e.preventDefault();
+        setUsernameErr('');
+        setUsernameMsg('');
+        const cleaned = newUsername.trim();
+        if (cleaned.length < 3 || cleaned.length > 24) {
+            setUsernameErr('Username must be between 3 and 24 characters.');
+            return;
+        }
+        setUsernameBusy(true);
+        try {
+            const res = await apiFetch('/api/auth/change-username', {
+                method: 'POST',
+                body: JSON.stringify({ newUsername: cleaned })
+            });
+            setNewUsername(res.user.username);
+            setUsernameMsg(res.message || 'Username updated successfully.');
+            onAccountUpdated?.(res.user, res.token, true);
+        } catch (ex) {
+            setUsernameErr(ex.message);
+        } finally {
+            setUsernameBusy(false);
+        }
+    }
+
+    async function handleRequestPasswordCode(e) {
+        if (e) e.preventDefault();
+        setPwdErr('');
+        setPwdMsg('');
+        if (newPassword.length < 8) {
+            setPwdErr('New password must be at least 8 characters.');
+            return;
+        }
+        if (newPassword !== confirmPassword) {
+            setPwdErr('Passwords do not match.');
+            return;
+        }
+        setPwdBusy(true);
+        try {
+            const res = await apiFetch('/api/auth/change-password/request', {
+                method: 'POST'
+            });
+            setPwdCode('');
+            setPwdStep('verify');
+            setPwdMsg(res.message || '6-digit verification code sent to your email.');
+        } catch (ex) {
+            setPwdErr(ex.message);
+        } finally {
+            setPwdBusy(false);
+        }
+    }
+
+    async function handleConfirmPasswordChange(e) {
+        e.preventDefault();
+        setPwdErr('');
+        setPwdMsg('');
+        if (pwdCode.trim().length < 6) {
+            setPwdErr('Enter the full 6-digit verification code.');
+            return;
+        }
+        setPwdBusy(true);
+        try {
+            const res = await apiFetch('/api/auth/change-password/confirm', {
+                method: 'POST',
+                body: JSON.stringify({
+                    code: pwdCode.trim(),
+                    newPassword,
+                    confirmPassword
+                })
+            });
+            setNewPassword('');
+            setConfirmPassword('');
+            setPwdCode('');
+            setPwdStep('form');
+            setPwdMsg(res.message || 'Password updated successfully.');
+            onAccountUpdated?.(res.user, res.token, true);
+        } catch (ex) {
+            setPwdErr(ex.message);
+        } finally {
+            setPwdBusy(false);
+        }
+    }
+
     const winRate = user.gamesPlayed > 0 ? Math.round((user.wins / user.gamesPlayed) * 100) : 0;
     const incomingCount = friendsData.incoming.length;
 
+    const accountPanel = (
+        <div className="lobby-account-grid">
+            {/* Change Username Card (no email code required) */}
+            <section className="parchment-panel">
+                <div className="panel-header-bar compact">
+                    <div>
+                        <h2 className="panel-heading sm">Change Username</h2>
+                        <span className="muted-ink">Updates immediately — no email code required.</span>
+                    </div>
+                </div>
+                <form className="form-stack" onSubmit={handleSaveUsername}>
+                    <div className="account-current-row">
+                        <span className="field-label">Current Username</span>
+                        <strong>{user.username}</strong>
+                    </div>
+                    <label className="auth-field">
+                        <span>New Username</span>
+                        <input
+                            className="parchment-input"
+                            placeholder="3–24 characters"
+                            autoComplete="username"
+                            value={newUsername}
+                            onChange={(e) => setNewUsername(e.target.value)}
+                            maxLength={24}
+                            required
+                        />
+                    </label>
+                    <button type="submit" className="btn-amber full" disabled={usernameBusy || newUsername.trim() === user.username}>
+                        {usernameBusy ? 'Saving…' : 'Save Username'}
+                    </button>
+                    {usernameErr && <div className="banner-err" role="alert">{usernameErr}</div>}
+                    {usernameMsg && <div className="banner-ok" role="status">{usernameMsg}</div>}
+                </form>
+            </section>
+
+            {/* Change Password Card (enter twice + 6-digit email verification) */}
+            <section className="parchment-panel">
+                <div className="panel-header-bar compact">
+                    <div>
+                        <h2 className="panel-heading sm">Change Password</h2>
+                        <span className="muted-ink">Requires confirming your new password and verifying via email.</span>
+                    </div>
+                </div>
+
+                {pwdStep === 'form' ? (
+                    <form className="form-stack" onSubmit={handleRequestPasswordCode}>
+                        <div className="account-current-row">
+                            <span className="field-label">Verification Email</span>
+                            <strong>{user.email}</strong>
+                        </div>
+                        <label className="auth-field">
+                            <span>New Password</span>
+                            <PasswordInput
+                                placeholder="Minimum 8 characters"
+                                autoComplete="new-password"
+                                value={newPassword}
+                                onChange={(e) => setNewPassword(e.target.value)}
+                            />
+                        </label>
+                        <label className="auth-field">
+                            <span>Confirm New Password</span>
+                            <PasswordInput
+                                placeholder="Re-enter new password"
+                                autoComplete="new-password"
+                                value={confirmPassword}
+                                onChange={(e) => setConfirmPassword(e.target.value)}
+                            />
+                        </label>
+                        <button type="submit" className="btn-amber full" disabled={pwdBusy}>
+                            <KeyIcon size={15} />
+                            <span>{pwdBusy ? 'Sending Code…' : 'Send Verification Code'}</span>
+                        </button>
+                    </form>
+                ) : (
+                    <form className="form-stack" onSubmit={handleConfirmPasswordChange}>
+                        <p className="muted-ink" style={{ margin: 0, textAlign: 'center' }}>
+                            Enter the 6-digit code sent to <strong>{user.email}</strong>.
+                        </p>
+                        <input
+                            className="parchment-input otp-input"
+                            placeholder="000000"
+                            inputMode="numeric"
+                            autoComplete="one-time-code"
+                            maxLength={6}
+                            value={pwdCode}
+                            onChange={(e) => setPwdCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                            required
+                        />
+                        <button type="submit" className="btn-amber full" disabled={pwdBusy || pwdCode.length < 6}>
+                            {pwdBusy ? 'Updating…' : 'Confirm Password Change'}
+                        </button>
+                        <div className="spread">
+                            <button type="button" className="wood-btn sm" disabled={pwdBusy} onClick={() => handleRequestPasswordCode(null)}>
+                                Resend Code
+                            </button>
+                            <button type="button" className="wood-btn sm" disabled={pwdBusy} onClick={() => { setPwdStep('form'); setPwdErr(''); setPwdMsg(''); }}>
+                                Back
+                            </button>
+                        </div>
+                    </form>
+                )}
+
+                {pwdErr && <div className="banner-err" role="alert">{pwdErr}</div>}
+                {pwdMsg && <div className="banner-ok" role="status">{pwdMsg}</div>}
+            </section>
+        </div>
+    );
+
     return (
         <div className="lobby-stage">
-            {/* Mobile Segmented Tab Switcher */}
+            {/* Desktop Top Tab Switcher */}
+            <div className="lobby-desktop-tabs" role="tablist" aria-label="Harbor sections">
+                <button
+                    type="button"
+                    role="tab"
+                    aria-selected={desktopTab === 'hall'}
+                    className={desktopTab === 'hall' ? 'active' : ''}
+                    onClick={() => setDesktopTab('hall')}
+                >
+                    <PieceIcon type="settlement" color={desktopTab === 'hall' ? '#f2cf70' : '#94a3b8'} size={15} />
+                    <span>Harbor Hall</span>
+                </button>
+                <button
+                    type="button"
+                    role="tab"
+                    aria-selected={desktopTab === 'account'}
+                    className={desktopTab === 'account' ? 'active' : ''}
+                    onClick={() => { setDesktopTab('account'); setNewUsername(user.username || ''); }}
+                >
+                    <KeyIcon size={15} />
+                    <span>Account</span>
+                </button>
+            </div>
+
+            {/* Mobile 3-Way Segmented Tab Switcher */}
             <div className="lobby-mobile-tabs" role="tablist" aria-label="Lobby sections">
                 <button
                     type="button"
@@ -68,7 +335,7 @@ export default function LobbyView({
                     className={mobileTab === 'play' ? 'active' : ''}
                     onClick={() => setMobileTab('play')}
                 >
-                    <PieceIcon type="settlement" color={mobileTab === 'play' ? '#c99a3b' : '#94a3b8'} size={15} />
+                    <PieceIcon type="settlement" color={mobileTab === 'play' ? '#f2cf70' : '#94a3b8'} size={15} />
                     <span>Play</span>
                 </button>
                 <button
@@ -82,9 +349,33 @@ export default function LobbyView({
                     <span>Friends</span>
                     {incomingCount > 0 && <span className="tab-count-badge">{incomingCount}</span>}
                 </button>
+                <button
+                    type="button"
+                    role="tab"
+                    aria-selected={mobileTab === 'account'}
+                    className={mobileTab === 'account' ? 'active' : ''}
+                    onClick={() => { setMobileTab('account'); setNewUsername(user.username || ''); }}
+                >
+                    <KeyIcon size={15} />
+                    <span>Account</span>
+                </button>
             </div>
 
-            <div className={`lobby-container mobile-tab-${mobileTab}`}>
+            {/* Desktop Account View */}
+            {desktopTab === 'account' && (
+                <div className="lobby-desktop-account">
+                    {accountPanel}
+                </div>
+            )}
+
+            {/* Mobile Account View */}
+            {mobileTab === 'account' && (
+                <div className="lobby-mobile-account">
+                    {accountPanel}
+                </div>
+            )}
+
+            <div className={`lobby-container desktop-tab-${desktopTab} mobile-tab-${mobileTab}`}>
                 {/* Main Tabletop Hall */}
                 <section className="parchment-panel lobby-play-col">
                     <div className="panel-header-bar">
