@@ -70,12 +70,28 @@ builder.Services.Configure<ForwardedHeadersOptions>(o =>
 // --- EXACT-ORIGIN CORS (required for HttpOnly cookie auth + SignalR credentials) ---
 var allowedOrigins = CorsOriginHelper.ResolveAllowedOrigins(builder.Configuration, builder.Environment.IsDevelopment());
 var allowedOriginSet = new HashSet<string>(allowedOrigins, StringComparer.OrdinalIgnoreCase);
+ILogger? corsLogger = null;
 
-builder.Services.AddCors(o => o.AddPolicy(CorsPolicyName, p => p
-    .SetIsOriginAllowed(origin => CorsOriginHelper.IsOriginAllowed(origin, allowedOriginSet))
-    .AllowAnyHeader()
-    .AllowAnyMethod()
-    .AllowCredentials()));
+builder.Services.AddCors(o =>
+{
+    o.DefaultPolicyName = CorsPolicyName;
+    o.AddPolicy(CorsPolicyName, p => p
+        .SetIsOriginAllowed(origin =>
+        {
+            var allowed = CorsOriginHelper.IsOriginAllowed(origin, allowedOriginSet);
+            if (!allowed && !string.IsNullOrWhiteSpace(origin))
+            {
+                var safeOrigin = origin.Length > 200 ? origin[..200] : origin;
+                corsLogger?.LogWarning(
+                    "CORS rejected Origin '{Origin}'. Configured AllowedOrigins ({Count}): {Allowed}",
+                    safeOrigin, allowedOrigins.Length, string.Join(", ", allowedOrigins));
+            }
+            return allowed;
+        })
+        .AllowAnyHeader()
+        .AllowAnyMethod()
+        .AllowCredentials());
+});
 
 // --- SECRET VALIDATION ---
 var jwtKey = builder.Configuration["Jwt:Key"] ?? "";
@@ -162,6 +178,7 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
 builder.Services.AddAuthorization();
 
 var app = builder.Build();
+corsLogger = app.Logger;
 
 using (var scope = app.Services.CreateScope())
 {

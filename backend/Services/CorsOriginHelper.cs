@@ -4,21 +4,18 @@ public static class CorsOriginHelper
 {
     public static string NormalizeOrigin(string? raw)
     {
-        var trimmed = (raw ?? "").Trim().TrimEnd('/');
-        if (trimmed.Length == 0)
+        var cleaned = (raw ?? "").Trim().Trim('[', ']', '"', '\'').Trim().TrimEnd('/');
+        if (cleaned.Length == 0)
             return "";
 
-        if (Uri.TryCreate(trimmed, UriKind.Absolute, out var uri) &&
+        if (Uri.TryCreate(cleaned, UriKind.Absolute, out var uri) &&
             (uri.Scheme.Equals("http", StringComparison.OrdinalIgnoreCase) ||
-             uri.Scheme.Equals("https", StringComparison.OrdinalIgnoreCase)) &&
-            string.IsNullOrEmpty(uri.Query) &&
-            string.IsNullOrEmpty(uri.Fragment) &&
-            (uri.AbsolutePath == "/" || uri.AbsolutePath.Length == 0))
+             uri.Scheme.Equals("https", StringComparison.OrdinalIgnoreCase)))
         {
             return $"{uri.Scheme.ToLowerInvariant()}://{uri.Authority.ToLowerInvariant()}";
         }
 
-        return trimmed;
+        return cleaned;
     }
 
     public static string[] ResolveAllowedOrigins(IConfiguration config, bool isDevelopment)
@@ -32,6 +29,17 @@ public static class CorsOriginHelper
         rawCandidates.Add(config["ALLOWED_ORIGINS"]);
         rawCandidates.Add(Environment.GetEnvironmentVariable("ALLOWED_ORIGINS"));
 
+        // Guard against common single-underscore Render env var typo (e.g. AllowedOrigins_0)
+        foreach (var kv in config.AsEnumerable())
+        {
+            if (kv.Key.StartsWith("AllowedOrigins_", StringComparison.OrdinalIgnoreCase))
+            {
+                var suffix = kv.Key["AllowedOrigins_".Length..];
+                if (suffix.Length > 0 && suffix.All(char.IsDigit))
+                    rawCandidates.Add(kv.Value);
+            }
+        }
+
         var normalized = new List<string>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
@@ -43,10 +51,14 @@ public static class CorsOriginHelper
             var parts = candidate.Split([',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
             foreach (var part in parts)
             {
-                if (part == "*" || part.Contains('*'))
+                var unwrapped = part.Trim().Trim('[', ']', '"', '\'').Trim();
+                if (unwrapped.Length == 0)
+                    continue;
+
+                if (unwrapped == "*" || unwrapped.Contains('*'))
                     throw new InvalidOperationException("AllowedOrigins must use exact origins without wildcards when AllowCredentials is enabled.");
 
-                var origin = NormalizeOrigin(part);
+                var origin = NormalizeOrigin(unwrapped);
                 if (origin.Length > 0 && seen.Add(origin))
                     normalized.Add(origin);
             }
