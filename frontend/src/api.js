@@ -1,10 +1,16 @@
 import * as signalR from '@microsoft/signalr';
 
-const API_BASE = (import.meta.env.VITE_API_URL || import.meta.env.VITE_API_BASE_URL || '').trim().replace(/\/+$/, '');
-const HUB_URL = (import.meta.env.VITE_HUB_URL || '').trim() || `${API_BASE}/hubs/game`;
+function normalizeBaseUrl(raw) {
+    return (raw || '').trim().replace(/\/+$/, '');
+}
+
+const API_BASE = normalizeBaseUrl(import.meta.env.VITE_API_URL || import.meta.env.VITE_API_BASE_URL || '');
+const HUB_URL = normalizeBaseUrl(import.meta.env.VITE_HUB_URL || '') || `${API_BASE}/hubs/game`;
 
 export async function apiFetch(path, options = {}) {
-    const url = /^https?:\/\//i.test(path) ? path : `${API_BASE}${path}`;
+    const url = /^https?:\/\//i.test(path)
+        ? path
+        : `${API_BASE}${path.startsWith('/') ? path : `/${path}`}`;
     const headers = { 'Content-Type': 'application/json', ...(options.headers || {}) };
 
     const res = await fetch(url, { ...options, headers, credentials: 'include' });

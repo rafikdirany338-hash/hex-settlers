@@ -8,6 +8,7 @@ using HexSettlers.Api.Data;
 using HexSettlers.Api.Hubs;
 using HexSettlers.Api.Services;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Cors.Infrastructure;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
@@ -15,6 +16,7 @@ using Microsoft.IdentityModel.Tokens;
 using Npgsql;
 
 const string AuthCookieName = "hexsettlers_auth";
+const string CorsPolicyName = "FrontendCors";
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -65,37 +67,12 @@ builder.Services.Configure<ForwardedHeadersOptions>(o =>
     o.KnownProxies.Clear();
 });
 
-// --- EXACT-ORIGIN CORS (required for SignalR + credentials) ---
-var allowedOrigins = builder.Configuration.GetSection("AllowedOrigins").Get<string[]>() ?? [];
-if (allowedOrigins.Length == 0)
-{
-    var envOrigins = Environment.GetEnvironmentVariable("ALLOWED_ORIGINS") ?? "";
-    allowedOrigins = envOrigins
-        .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-}
-allowedOrigins = allowedOrigins
-    .Select(o => o.Trim().TrimEnd('/'))
-    .Where(o => o.Length > 0)
-    .Distinct(StringComparer.OrdinalIgnoreCase)
-    .ToArray();
+// --- EXACT-ORIGIN CORS (required for HttpOnly cookie auth + SignalR credentials) ---
+var allowedOrigins = CorsOriginHelper.ResolveAllowedOrigins(builder.Configuration, builder.Environment.IsDevelopment());
+var allowedOriginSet = new HashSet<string>(allowedOrigins, StringComparer.OrdinalIgnoreCase);
 
-if (allowedOrigins.Any(o => o == "*" || o.Contains('*')))
-    throw new InvalidOperationException("AllowedOrigins must use exact origins without wildcards when AllowCredentials is enabled.");
-
-if (!builder.Environment.IsDevelopment())
-{
-    if (allowedOrigins.Length == 0)
-        throw new InvalidOperationException("AllowedOrigins (or ALLOWED_ORIGINS) must be configured in production.");
-    if (allowedOrigins.Any(o => o.Contains("localhost", StringComparison.OrdinalIgnoreCase) || o.Contains("127.0.0.1", StringComparison.OrdinalIgnoreCase)))
-        throw new InvalidOperationException("AllowedOrigins must not include localhost/127.0.0.1 in production.");
-}
-else if (allowedOrigins.Length == 0)
-{
-    allowedOrigins = ["http://localhost:5173", "http://127.0.0.1:5173"];
-}
-
-builder.Services.AddCors(o => o.AddDefaultPolicy(p => p
-    .WithOrigins(allowedOrigins)
+builder.Services.AddCors(o => o.AddPolicy(CorsPolicyName, p => p
+    .SetIsOriginAllowed(origin => CorsOriginHelper.IsOriginAllowed(origin, allowedOriginSet))
     .AllowAnyHeader()
     .AllowAnyMethod()
     .AllowCredentials()));
@@ -204,8 +181,33 @@ using (var scope = app.Services.CreateScope())
     }
 }
 
+app.Logger.LogInformation("CORS policy '{Policy}' configured for {Count} origin(s): {Origins}",
+    CorsPolicyName, allowedOrigins.Length, string.Join(", ", allowedOrigins));
+
 app.UseForwardedHeaders();
-app.UseCors();
+
+// Ensure unhandled 500 exceptions never drop CORS headers on cross-origin fetches
+app.UseExceptionHandler(errApp =>
+{
+    errApp.Run(async context =>
+    {
+        var corsService = context.RequestServices.GetRequiredService<ICorsService>();
+        var corsPolicyProvider = context.RequestServices.GetRequiredService<ICorsPolicyProvider>();
+        var policy = await corsPolicyProvider.GetPolicyAsync(context, CorsPolicyName);
+        if (policy != null)
+        {
+            var corsResult = corsService.EvaluatePolicy(context, policy);
+            corsService.ApplyResult(corsResult, context.Response);
+        }
+
+        context.Response.StatusCode = StatusCodes.Status500InternalServerError;
+        context.Response.ContentType = "application/json";
+        await context.Response.WriteAsJsonAsync(new { error = "An unexpected server error occurred." });
+    });
+});
+
+app.UseRouting();
+app.UseCors(CorsPolicyName);
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
@@ -274,9 +276,10 @@ app.MapGet("/health", async (AppDbContext db, CancellationToken ct) =>
 // --- AUTH ENDPOINTS ---
 app.MapPost("/api/auth/register", async (RegisterReq req, AppDbContext db, IEmailService mail) =>
 {
-    var email = req.Email.Trim().ToLowerInvariant();
-    var username = req.Username.Trim();
-    if (!email.Contains('@') || username.Length < 3 || username.Length > 24 || req.Password.Length < 8)
+    var email = (req.Email ?? "").Trim().ToLowerInvariant();
+    var username = (req.Username ?? "").Trim();
+    var password = req.Password ?? "";
+    if (!email.Contains('@') || username.Length < 3 || username.Length > 24 || password.Length < 8)
         return Results.BadRequest(new { error = "Provide valid email, username (3-24 chars), and password (8+ chars)." });
 
     var now = DateTime.UtcNow;
@@ -301,14 +304,17 @@ app.MapPost("/api/auth/register", async (RegisterReq req, AppDbContext db, IEmai
     if (pending != null && (now - pending.LastSentAtUtc).TotalSeconds < 60)
         return Results.BadRequest(new { error = "Please wait 60 seconds before requesting another code." });
 
-    var prevLastSent = pending?.LastSentAtUtc ?? DateTime.MinValue;
+    bool isNewPending = pending == null;
+    var prevLastSent = pending != null
+        ? DateTime.SpecifyKind(pending.LastSentAtUtc, DateTimeKind.Utc)
+        : DateTime.UnixEpoch;
     if (pending == null)
     {
         pending = new PendingRegistration { Email = email };
         db.PendingRegistrations.Add(pending);
     }
     pending.Username = username;
-    pending.PasswordHash = BCrypt.Net.BCrypt.HashPassword(req.Password);
+    pending.PasswordHash = BCrypt.Net.BCrypt.HashPassword(password);
     pending.CodeHash = HashOtp(code);
     pending.ExpiresAtUtc = now.AddMinutes(10);
     pending.Attempts = 0;
@@ -330,8 +336,18 @@ app.MapPost("/api/auth/register", async (RegisterReq req, AppDbContext db, IEmai
     catch (Exception ex)
     {
         app.Logger.LogError(ex, "Failed to deliver verification email to {Email}", email);
-        pending.LastSentAtUtc = prevLastSent;
-        await db.SaveChangesAsync();
+        try
+        {
+            if (isNewPending)
+                db.PendingRegistrations.Remove(pending);
+            else
+                pending.LastSentAtUtc = prevLastSent;
+            await db.SaveChangesAsync();
+        }
+        catch (Exception rollbackEx)
+        {
+            app.Logger.LogWarning(rollbackEx, "Failed to roll back pending registration timestamp for {Email}", email);
+        }
         return Results.Json(
             new { error = "Could not send verification email. Verify your email address or server email settings." },
             statusCode: StatusCodes.Status502BadGateway);
@@ -344,13 +360,13 @@ app.MapPost("/api/auth/register", async (RegisterReq req, AppDbContext db, IEmai
 
 app.MapPost("/api/auth/resend", async (ResendReq req, AppDbContext db, IEmailService mail) =>
 {
-    var email = req.Email.Trim().ToLowerInvariant();
+    var email = (req.Email ?? "").Trim().ToLowerInvariant();
     var pending = await db.PendingRegistrations.FirstOrDefaultAsync(p => p.Email == email);
     if (pending == null) return Results.NotFound(new { error = "No pending registration for this email." });
     if ((DateTime.UtcNow - pending.LastSentAtUtc).TotalSeconds < 60)
         return Results.BadRequest(new { error = "Wait 60 seconds before resending." });
 
-    var prevLastSent = pending.LastSentAtUtc;
+    var prevLastSent = DateTime.SpecifyKind(pending.LastSentAtUtc, DateTimeKind.Utc);
     var code = RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6");
     pending.CodeHash = HashOtp(code);
     pending.ExpiresAtUtc = DateTime.UtcNow.AddMinutes(10);
@@ -364,8 +380,15 @@ app.MapPost("/api/auth/resend", async (ResendReq req, AppDbContext db, IEmailSer
     catch (Exception ex)
     {
         app.Logger.LogError(ex, "Failed to deliver verification email to {Email}", email);
-        pending.LastSentAtUtc = prevLastSent;
-        await db.SaveChangesAsync();
+        try
+        {
+            pending.LastSentAtUtc = prevLastSent;
+            await db.SaveChangesAsync();
+        }
+        catch (Exception rollbackEx)
+        {
+            app.Logger.LogWarning(rollbackEx, "Failed to roll back resend timestamp for {Email}", email);
+        }
         return Results.Json(
             new { error = "Could not send verification email. Verify your email address or server email settings." },
             statusCode: StatusCodes.Status502BadGateway);
@@ -375,7 +398,7 @@ app.MapPost("/api/auth/resend", async (ResendReq req, AppDbContext db, IEmailSer
 
 app.MapPost("/api/auth/verify", async (VerifyReq req, HttpContext httpCtx, AppDbContext db) =>
 {
-    var email = req.Email.Trim().ToLowerInvariant();
+    var email = (req.Email ?? "").Trim().ToLowerInvariant();
     var pending = await db.PendingRegistrations.FirstOrDefaultAsync(p => p.Email == email);
     if (pending == null) return Results.NotFound(new { error = "No pending registration found." });
     if (pending.ExpiresAtUtc < DateTime.UtcNow)
@@ -387,7 +410,7 @@ app.MapPost("/api/auth/verify", async (VerifyReq req, HttpContext httpCtx, AppDb
     if (pending.Attempts >= 5)
         return Results.BadRequest(new { error = "Too many invalid attempts. Resend a new code." });
 
-    var inputHash = Encoding.UTF8.GetBytes(HashOtp(req.Code.Trim()));
+    var inputHash = Encoding.UTF8.GetBytes(HashOtp((req.Code ?? "").Trim()));
     var storedHash = Encoding.UTF8.GetBytes(pending.CodeHash);
     if (!CryptographicOperations.FixedTimeEquals(inputHash, storedHash))
     {
@@ -430,7 +453,11 @@ app.MapPost("/api/auth/verify", async (VerifyReq req, HttpContext httpCtx, AppDb
 
 app.MapPost("/api/auth/login", async (LoginReq req, HttpContext httpCtx, AppDbContext db) =>
 {
-    var identifier = req.Identifier.Trim().ToLowerInvariant();
+    var identifier = (req.Identifier ?? "").Trim().ToLowerInvariant();
+    if (string.IsNullOrEmpty(identifier) || string.IsNullOrEmpty(req.Password))
+        return Results.Json(
+            new { error = "Invalid username, email, or password." },
+            statusCode: StatusCodes.Status401Unauthorized);
     var user = await db.Users.FirstOrDefaultAsync(u =>
         u.Email == identifier || u.Username.ToLower() == identifier);
     if (user == null || !BCrypt.Net.BCrypt.Verify(req.Password, user.PasswordHash))
@@ -542,7 +569,7 @@ app.MapGet("/api/matches", async (AppDbContext db) =>
 
 app.MapGet("/api/lobbies", (GameManager gm) => gm.GetPublicLobbies()).RequireAuthorization();
 
-app.MapHub<GameHub>("/hubs/game");
+app.MapHub<GameHub>("/hubs/game").RequireCors(CorsPolicyName);
 app.Run();
 
 static string NormalizePostgresConnectionString(string raw)
