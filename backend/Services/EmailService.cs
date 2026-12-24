@@ -21,6 +21,7 @@ public class EmailService(
     ILogger<EmailService> logger) : IEmailService
 {
     private const string ResendEndpoint = "https://api.resend.com/emails";
+    private const string BrevoEndpoint = "https://api.brevo.com/v3/smtp/email";
 
     private static string? FirstNonEmpty(params string?[] values) =>
         values.FirstOrDefault(v => !string.IsNullOrWhiteSpace(v))?.Trim();
@@ -95,6 +96,13 @@ public class EmailService(
         string emailKind,
         CancellationToken ct)
     {
+        var brevoApiKey = FirstNonEmpty(config["Brevo:ApiKey"], config["BREVO_API_KEY"]);
+        if (brevoApiKey != null)
+        {
+            await SendViaBrevoAsync(brevoApiKey, toEmail, username, subject, plainText, htmlBody, emailKind, ct);
+            return;
+        }
+
         var resendApiKey = FirstNonEmpty(config["Resend:ApiKey"], config["RESEND_API_KEY"]);
         if (resendApiKey != null)
         {
@@ -111,12 +119,55 @@ public class EmailService(
 
         if (env.IsDevelopment())
         {
-            logger.LogWarning("No Resend or SMTP email provider configured. [DEV EMAIL] Kind={Kind} To={Email} User={User} Code={Code}",
+            logger.LogWarning("No Brevo, Resend, or SMTP email provider configured. [DEV EMAIL] Kind={Kind} To={Email} User={User} Code={Code}",
                 emailKind, toEmail, username, code);
             return;
         }
 
-        throw new InvalidOperationException("No email provider is configured for this environment. Set Resend__ApiKey or Smtp__Host.");
+        throw new InvalidOperationException("No email provider is configured for this environment. Set Brevo__ApiKey, Resend__ApiKey, or Smtp__Host.");
+    }
+
+    private async Task SendViaBrevoAsync(
+        string apiKey,
+        string toEmail,
+        string toName,
+        string subject,
+        string plainText,
+        string htmlBody,
+        string emailKind,
+        CancellationToken ct)
+    {
+        var fromEmail = FirstNonEmpty(
+            config["Brevo:FromEmail"],
+            config["BREVO_FROM_EMAIL"],
+            config["Smtp:FromEmail"])
+            ?? throw new InvalidOperationException("Brevo__FromEmail must be set to your verified Brevo sender email address.");
+        var fromName = FirstNonEmpty(config["Brevo:FromName"], config["Smtp:FromName"], "HexSettlers")!;
+        var masked = MaskEmail(toEmail);
+
+        using var http = httpClientFactory.CreateClient("Brevo");
+        using var req = new HttpRequestMessage(HttpMethod.Post, BrevoEndpoint);
+        req.Headers.Add("api-key", apiKey);
+        req.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+        req.Content = JsonContent.Create(new
+        {
+            sender = new { name = fromName, email = fromEmail },
+            to = new[] { new { email = toEmail, name = toName } },
+            subject,
+            textContent = plainText,
+            htmlContent = htmlBody
+        });
+
+        using var resp = await http.SendAsync(req, ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            var errBody = await resp.Content.ReadAsStringAsync(ct);
+            logger.LogError("Brevo email API failed ({Kind}) for {Email} with HTTP {StatusCode}: {Error}",
+                emailKind, masked, (int)resp.StatusCode, errBody);
+            throw new InvalidOperationException($"Email delivery via Brevo failed with HTTP {(int)resp.StatusCode}.");
+        }
+
+        logger.LogInformation("{Kind} email sent via Brevo to {Email}", emailKind, masked);
     }
 
     private async Task SendViaResendAsync(

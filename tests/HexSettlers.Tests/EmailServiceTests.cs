@@ -198,4 +198,59 @@ public class EmailServiceTests
         Assert.DoesNotContain(logger.Entries, e => e.Message.Contains(secretKey, StringComparison.Ordinal));
         Assert.DoesNotContain(logger.Entries, e => e.Message.Contains("player@example.com", StringComparison.OrdinalIgnoreCase));
     }
+
+    [Fact]
+    public async Task SendVerificationCode_WithBrevoApiKey_PostsExpectedRequestAndNeverLogsCodeOrKey()
+    {
+        HttpMethod? capturedMethod = null;
+        Uri? capturedUri = null;
+        string? capturedApiKey = null;
+        string? capturedBody = null;
+
+        var handler = new StubHttpMessageHandler(async (req, ct) =>
+        {
+            capturedMethod = req.Method;
+            capturedUri = req.RequestUri;
+            capturedApiKey = req.Headers.TryGetValues("api-key", out var vals) ? vals.FirstOrDefault() : null;
+            capturedBody = await req.Content!.ReadAsStringAsync(ct);
+            return new HttpResponseMessage(HttpStatusCode.Created)
+            {
+                Content = new StringContent("{\"messageId\":\"<brevo_123>\"}", Encoding.UTF8, "application/json")
+            };
+        });
+
+        const string secretKey = "xkeysib-test-secret";
+        const string otp = "603819";
+        var config = BuildConfig(new()
+        {
+            ["Brevo:ApiKey"] = secretKey,
+            ["Brevo:FromEmail"] = "sender@gmail.com",
+            ["Brevo:FromName"] = "HexSettlers",
+            ["Resend:ApiKey"] = "re_should_not_be_used"
+        });
+        var logger = new CapturingLogger<EmailService>();
+        var svc = new EmailService(
+            new StubHttpClientFactory(handler),
+            config,
+            new StubHostEnvironment(Environments.Production),
+            logger);
+
+        await svc.SendVerificationCodeAsync("friend@gmail.com", "Jad", otp);
+
+        Assert.Equal(HttpMethod.Post, capturedMethod);
+        Assert.Equal("https://api.brevo.com/v3/smtp/email", capturedUri?.ToString());
+        Assert.Equal(secretKey, capturedApiKey);
+        Assert.NotNull(capturedBody);
+
+        using var doc = JsonDocument.Parse(capturedBody!);
+        var root = doc.RootElement;
+        Assert.Equal("sender@gmail.com", root.GetProperty("sender").GetProperty("email").GetString());
+        Assert.Equal("friend@gmail.com", root.GetProperty("to")[0].GetProperty("email").GetString());
+        Assert.Contains(otp, root.GetProperty("subject").GetString());
+        Assert.Contains(otp, root.GetProperty("textContent").GetString());
+
+        Assert.DoesNotContain(logger.Entries, e => e.Message.Contains(otp, StringComparison.Ordinal));
+        Assert.DoesNotContain(logger.Entries, e => e.Message.Contains(secretKey, StringComparison.Ordinal));
+        Assert.DoesNotContain(logger.Entries, e => e.Message.Contains("friend@gmail.com", StringComparison.OrdinalIgnoreCase));
+    }
 }

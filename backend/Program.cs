@@ -103,11 +103,13 @@ if (!builder.Environment.IsDevelopment() &&
      jwtKey.Contains("DEV_", StringComparison.OrdinalIgnoreCase)))
     throw new InvalidOperationException("Jwt:Key contains a development placeholder and must be replaced in production.");
 
+bool hasBrevo = !string.IsNullOrWhiteSpace(builder.Configuration["Brevo:ApiKey"]) ||
+                !string.IsNullOrWhiteSpace(builder.Configuration["BREVO_API_KEY"]);
 bool hasResend = !string.IsNullOrWhiteSpace(builder.Configuration["Resend:ApiKey"]) ||
                  !string.IsNullOrWhiteSpace(builder.Configuration["RESEND_API_KEY"]);
 bool hasSmtp = !string.IsNullOrWhiteSpace(builder.Configuration["Smtp:Host"]);
-if (!builder.Environment.IsDevelopment() && !hasResend && !hasSmtp)
-    throw new InvalidOperationException("Configure Resend__ApiKey (or Smtp__Host) in production so verification emails can be sent.");
+if (!builder.Environment.IsDevelopment() && !hasBrevo && !hasResend && !hasSmtp)
+    throw new InvalidOperationException("Configure Brevo__ApiKey, Resend__ApiKey, or Smtp__Host in production so verification emails can be sent.");
 
 var signingKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtKey));
 
