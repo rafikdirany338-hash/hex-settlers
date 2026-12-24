@@ -184,11 +184,18 @@ public class GameManager(
             if (room.HostUserId != requesterId) return (false, "Only host can add bots.", null);
             if (room.Slots.Count >= room.MaxPlayers) return (false, "Lobby is full.", null);
             int idx = room.Slots.Count(s => s.IsBot) + 1;
+            var tierLabel = diff switch
+            {
+                BotDifficulty.Easy => "Rookie",
+                BotDifficulty.Medium => "Intermediate",
+                BotDifficulty.Hard => "Expert",
+                _ => diff.ToString()
+            };
             room.Slots.Add(new LobbySlot
             {
                 IsBot = true,
                 BotDifficulty = diff,
-                Name = $"Bot {idx} ({diff})"
+                Name = $"Bot {idx} ({tierLabel})"
             });
             return (true, null, CloneLobby(room));
         }

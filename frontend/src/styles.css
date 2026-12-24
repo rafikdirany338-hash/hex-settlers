@@ -1640,6 +1640,46 @@ button:disabled {
     box-shadow: 0 0 0 1px var(--res-col);
 }
 
+.stepper-card.zero-owned {
+    opacity: 0.45;
+}
+
+.stepper-owned {
+    font-size: 0.58rem;
+    font-weight: 800;
+    color: var(--hud-bg);
+    background: var(--ivory-mid);
+    border: 1px solid var(--ivory-border);
+    border-radius: 999px;
+    padding: 0.05rem 0.34rem;
+    line-height: 1.25;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.stepper-owned.empty {
+    color: var(--ink-soft);
+    background: transparent;
+}
+
+.discard-summary {
+    margin: 0;
+    font-size: 0.85rem;
+    color: var(--ink-soft);
+    line-height: 1.4;
+    font-variant-numeric: tabular-nums;
+}
+
+.discard-summary strong {
+    color: var(--hud-bg);
+}
+
+.discard-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
 .stepper-name {
     font-size: 0.56rem;
     font-weight: 700;

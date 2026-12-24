@@ -23,8 +23,9 @@ const EMPTY_RES = () => ({ Lumber: 0, Brick: 0, Wool: 0, Grain: 0, Ore: 0 });
 const DEFAULT_GIVE_RES = 'Lumber';
 const DEFAULT_RECV_RES = 'Ore';
 
-function ResourceStepper({ map, onChange, maxMap, maxTotal = null, label }) {
+function ResourceStepper({ map, onChange, maxMap, maxTotal = null, label, showOwned = false }) {
     const curTotal = sumResources(map);
+    const displayOwned = showOwned && Boolean(maxMap);
     return (
         <div className="stepper-block">
             {label && <div className="field-label">{label}</div>}
@@ -32,11 +33,21 @@ function ResourceStepper({ map, onChange, maxMap, maxTotal = null, label }) {
                 {RESOURCES.map((r) => {
                     const val = map[r] ?? 0;
                     const max = maxMap ? (maxMap[r] ?? 0) : 12;
+                    const zeroOwned = displayOwned && max === 0;
                     const capReached = maxTotal !== null && curTotal >= maxTotal;
                     return (
-                        <div key={r} className={`stepper-card ${val > 0 ? 'has-val' : ''}`} style={{ '--res-col': RES_META[r].color }}>
+                        <div
+                            key={r}
+                            className={`stepper-card ${val > 0 ? 'has-val' : ''} ${zeroOwned ? 'zero-owned' : ''}`}
+                            style={{ '--res-col': RES_META[r].color }}
+                        >
                             <ResourceIcon type={r} size={22} />
                             <span className="stepper-name">{RES_META[r].label}</span>
+                            {displayOwned && (
+                                <span className={`stepper-owned ${max === 0 ? 'empty' : ''}`}>
+                                    Have {max}
+                                </span>
+                            )}
                             <div className="stepper-ctrl">
                                 <button type="button" disabled={val <= 0} onClick={() => onChange({ ...map, [r]: Math.max(0, val - 1) })}>−</button>
                                 <strong>{val}</strong>
@@ -304,7 +315,7 @@ export default function GameView({ game, hub, chat, onLeave, onError }) {
 
                         <section className="parchment-section">
                             <div className="section-title">Offer Player Trade</div>
-                            <ResourceStepper label="Give" map={offerGive} onChange={setOfferGive} maxMap={myHand} />
+                            <ResourceStepper label="Give" map={offerGive} onChange={setOfferGive} maxMap={myHand} showOwned />
                             <ResourceStepper label="Want" map={offerWant} onChange={setOfferWant} />
                             {offerHasOverlap && (
                                 <div className="muted-ink" style={{ color: '#8f1d14', fontSize: '0.76rem' }}>
@@ -752,13 +763,29 @@ export default function GameView({ game, hub, chat, onLeave, onError }) {
                             <CrownIcon size={22} />
                             <h3>Bandit Rolled 7 — Discard {discardRequired}</h3>
                         </div>
-                        <p className="muted-ink" style={{ margin: 0 }}>
-                            Select {discardRequired} resource cards to return.
+                        <p className="discard-summary">
+                            You hold <strong>{me?.resourceCount ?? 0}</strong> cards. Choose <strong>{discardRequired}</strong> to discard ({discardTotal} / {discardRequired} selected).
                         </p>
-                        <ResourceStepper map={discardMap} onChange={setDiscardMap} maxMap={myHand} maxTotal={discardRequired} />
-                        <button type="button" className="btn-amber full" onClick={submitDiscard} disabled={discardTotal !== discardRequired || acting}>
-                            Confirm Discard ({discardTotal} / {discardRequired})
-                        </button>
+                        <ResourceStepper map={discardMap} onChange={setDiscardMap} maxMap={myHand} maxTotal={discardRequired} showOwned />
+                        <div className="discard-actions">
+                            <button
+                                type="button"
+                                className="wood-btn"
+                                onClick={() => setDiscardMap(EMPTY_RES())}
+                                disabled={discardTotal === 0 || acting}
+                            >
+                                Clear
+                            </button>
+                            <button
+                                type="button"
+                                className="btn-amber"
+                                style={{ flex: 1 }}
+                                onClick={submitDiscard}
+                                disabled={discardTotal !== discardRequired || acting}
+                            >
+                                Confirm Discard ({discardTotal} / {discardRequired})
+                            </button>
+                        </div>
                     </div>
                 </div>
             )}

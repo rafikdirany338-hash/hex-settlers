@@ -2,6 +2,13 @@ import React, { useState } from 'react';
 import { apiFetch } from '../api.js';
 import { CrownIcon, ShieldIcon, PieceIcon, CopyIcon, CheckIcon, UsersIcon } from './Icons.jsx';
 
+function botTierLabel(diff) {
+    if (diff === 'Easy') return 'Rookie';
+    if (diff === 'Medium') return 'Intermediate';
+    if (diff === 'Hard') return 'Expert';
+    return diff;
+}
+
 export default function LobbyView({
     user, hub, lobby, publicLobbies, queueStatus, friendsData, refreshFriends
 }) {
@@ -126,7 +133,7 @@ export default function LobbyView({
                                                         {s.name} {idx === 0 && <CrownIcon size={13} />}
                                                     </strong>
                                                     <div className="seat-role">
-                                                        {s.isBot ? `${s.botDifficulty} AI` : idx === 0 ? 'Table Host' : 'Player'}
+                                                        {s.isBot ? `${botTierLabel(s.botDifficulty)} AI` : idx === 0 ? 'Table Host' : 'Player'}
                                                     </div>
                                                 </div>
                                             </span>
@@ -145,9 +152,9 @@ export default function LobbyView({
                             {lobby.hostUserId === user.id && lobby.slots.length < lobby.maxPlayers && (
                                 <div className="bot-add-bar">
                                     <select className="parchment-select" value={botDiff} onChange={(e) => setBotDiff(e.target.value)}>
-                                        <option value="Easy">Easy Bot</option>
-                                        <option value="Medium">Medium Bot</option>
-                                        <option value="Hard">Hard Bot</option>
+                                        <option value="Easy">Rookie Bot</option>
+                                        <option value="Medium">Intermediate Bot</option>
+                                        <option value="Hard">Expert Bot</option>
                                     </select>
                                     <button type="button" className="wood-btn" onClick={() => hub.invoke('AddBot', lobby.lobbyId, botDiff)}>
                                         + Add Bot Seat
