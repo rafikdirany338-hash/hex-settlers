@@ -81,11 +81,34 @@ export default function GameView({ game, hub, chat, onLeave, onError }) {
     const [monoRes, setMonoRes] = useState('Ore');
     const [discardMap, setDiscardMap] = useState(EMPTY_RES);
     const [chatText, setChatText] = useState('');
+    const [hasUnreadChat, setHasUnreadChat] = useState(false);
+    const lastSeenChatLenRef = useRef(chat.length);
     const [acting, setActing] = useState(false);
     const [handPops, setHandPops] = useState(null);
     const lastSeqRef = useRef(game.rollSequence || 0);
 
     const me = game.players.find((p) => p.seat === game.mySeat);
+    const isViewingChat = drawerOpen && tab === 'log';
+
+    useEffect(() => {
+        if (isViewingChat) {
+            setHasUnreadChat(false);
+            lastSeenChatLenRef.current = chat.length;
+            return;
+        }
+        if (chat.length < lastSeenChatLenRef.current) {
+            lastSeenChatLenRef.current = chat.length;
+            setHasUnreadChat(false);
+            return;
+        }
+        if (chat.length > lastSeenChatLenRef.current) {
+            const newMsgs = chat.slice(lastSeenChatLenRef.current);
+            if (newMsgs.some((m) => !me?.name || m.from !== me.name)) {
+                setHasUnreadChat(true);
+            }
+            lastSeenChatLenRef.current = chat.length;
+        }
+    }, [chat, isViewingChat, me?.name]);
     const current = game.players.find((p) => p.seat === game.currentSeat);
     const isMyTurn = game.currentSeat === game.mySeat;
     const myHand = me?.hand || EMPTY_RES();
@@ -249,8 +272,13 @@ export default function GameView({ game, hub, chat, onLeave, onError }) {
                 <button type="button" className={tab === 'dev' ? 'active' : ''} onClick={() => setTab('dev')}>
                     Cards {me?.devCardCount ? `(${me.devCardCount})` : ''}
                 </button>
-                <button type="button" className={tab === 'log' ? 'active' : ''} onClick={() => setTab('log')}>
-                    Log & Chat
+                <button
+                    type="button"
+                    className={`chat-btn-wrap ${tab === 'log' ? 'active' : ''}`}
+                    onClick={() => setTab('log')}
+                >
+                    Chat
+                    {hasUnreadChat && <span className="chat-unread-dot" aria-label="Unread messages" />}
                 </button>
                 {isMobile && (
                     <button type="button" className="sheet-close-btn" onClick={() => setDrawerOpen(false)} aria-label="Close panel">
@@ -403,14 +431,6 @@ export default function GameView({ game, hub, chat, onLeave, onError }) {
 
                 {tab === 'log' && (
                     <div className="drawer-stack log-tab">
-                        <section className="parchment-section grow">
-                            <div className="section-title">Chronicle</div>
-                            <div className="parchment-log">
-                                {game.logs.slice(-40).reverse().map((l, i) => (
-                                    <div key={i} className="log-entry">{l}</div>
-                                ))}
-                            </div>
-                        </section>
                         <section className="parchment-section">
                             <div className="section-title">Table Chat</div>
                             <div className="parchment-chat">
@@ -423,6 +443,14 @@ export default function GameView({ game, hub, chat, onLeave, onError }) {
                                 <input className="parchment-input" value={chatText} onChange={(e) => setChatText(e.target.value)} placeholder="Write a message…" style={{ flex: 1, minWidth: 0 }} />
                                 <button className="btn-amber sm">Send</button>
                             </form>
+                        </section>
+                        <section className="parchment-section grow">
+                            <div className="section-title">Chronicle</div>
+                            <div className="parchment-log">
+                                {game.logs.slice(-40).reverse().map((l, i) => (
+                                    <div key={i} className="log-entry">{l}</div>
+                                ))}
+                            </div>
                         </section>
                     </div>
                 )}
@@ -472,12 +500,13 @@ export default function GameView({ game, hub, chat, onLeave, onError }) {
                     {!isMobile && (
                         <button
                             type="button"
-                            className="wood-btn sm"
+                            className="wood-btn sm chat-btn-wrap"
                             onClick={() => setDrawerOpen((v) => !v)}
                             title={drawerOpen ? 'Hide side panel' : 'Show side panel'}
                         >
                             <PanelIcon size={14} />
                             <span>{drawerOpen ? 'Hide' : 'Panel'}</span>
+                            {!drawerOpen && hasUnreadChat && <span className="chat-unread-dot" aria-label="Unread messages" />}
                         </button>
                     )}
                     <button type="button" className="wood-btn sm danger-outline" onClick={onLeave} title="Leave match">
@@ -731,7 +760,14 @@ export default function GameView({ game, hub, chat, onLeave, onError }) {
                             <div className="mobile-sheet-pills">
                                 <button type="button" className={drawerOpen && tab === 'trade' ? 'active' : ''} onClick={() => openDrawerTab('trade')}>Trade</button>
                                 <button type="button" className={drawerOpen && tab === 'dev' ? 'active' : ''} onClick={() => openDrawerTab('dev')}>Cards{me?.devCardCount ? ` (${me.devCardCount})` : ''}</button>
-                                <button type="button" className={drawerOpen && tab === 'log' ? 'active' : ''} onClick={() => openDrawerTab('log')}>Log</button>
+                                <button
+                                    type="button"
+                                    className={`chat-btn-wrap ${drawerOpen && tab === 'log' ? 'active' : ''}`}
+                                    onClick={() => openDrawerTab('log')}
+                                >
+                                    Chat
+                                    {hasUnreadChat && <span className="chat-unread-dot" aria-label="Unread messages" />}
+                                </button>
                             </div>
                         )}
 
