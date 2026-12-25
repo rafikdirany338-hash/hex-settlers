@@ -244,7 +244,6 @@ export default function LobbyView({
         memberSinceUtc: null
     };
     const recentMatches = Array.isArray(profile?.recentMatches) ? profile.recentMatches : [];
-    const friendsRanking = Array.isArray(profile?.friendsRanking) ? profile.friendsRanking : [];
     const userInitial = (user.username || '?').trim().charAt(0).toUpperCase();
     const memberSinceLabel = stats.memberSinceUtc
         ? new Date(stats.memberSinceUtc).toLocaleDateString(undefined, { month: 'short', year: 'numeric' })
@@ -308,93 +307,55 @@ export default function LobbyView({
                 </div>
             </section>
 
-            <div className="lobby-account-grid">
-                <section className="parchment-panel">
-                    <div className="panel-header-bar compact">
-                        <h2 className="panel-heading sm">Match History</h2>
-                        <span className="muted-ink">
-                            {recentMatches.length > 0 ? `Last ${recentMatches.length} matches` : 'Personal log'}
-                        </span>
+            <section className="parchment-panel">
+                <div className="panel-header-bar compact">
+                    <h2 className="panel-heading sm">Match History</h2>
+                    <span className="muted-ink">
+                        {recentMatches.length > 0 ? `Last ${recentMatches.length} matches` : 'Personal log'}
+                    </span>
+                </div>
+                {!profileLoaded ? (
+                    <div className="lobby-empty-line">Loading your chronicle…</div>
+                ) : recentMatches.length === 0 ? (
+                    <div className="lobby-empty-line">
+                        Finish a match to start recording your island chronicle.
                     </div>
-                    {!profileLoaded ? (
-                        <div className="lobby-empty-line">Loading your chronicle…</div>
-                    ) : recentMatches.length === 0 ? (
-                        <div className="lobby-empty-line">
-                            Finish a match to start recording your island chronicle.
-                        </div>
-                    ) : (
-                        <div className="match-history-list">
-                            {recentMatches.map((m) => (
-                                <div key={m.id} className={`match-history-row ${m.won ? 'won' : 'lost'}`}>
-                                    <div className="match-row-top">
-                                        <div className="match-row-left">
-                                            <span className={`result-pill ${m.won ? 'won' : 'lost'}`}>
-                                                {m.won ? 'Victory' : 'Defeat'}
-                                            </span>
-                                            <span className="match-placement">#{m.placement}</span>
-                                            <strong className="match-vp">{m.victoryPoints} VP</strong>
-                                        </div>
-                                        <span className="muted-ink match-date">
-                                            {new Date(m.finishedAtUtc).toLocaleDateString()}
+                ) : (
+                    <div className="match-history-list">
+                        {recentMatches.map((m) => (
+                            <div key={m.id} className={`match-history-row ${m.won ? 'won' : 'lost'}`}>
+                                <div className="match-row-top">
+                                    <div className="match-row-left">
+                                        <span className={`result-pill ${m.won ? 'won' : 'lost'}`}>
+                                            {m.won ? 'Victory' : 'Defeat'}
                                         </span>
+                                        <span className="match-placement">#{m.placement}</span>
+                                        <strong className="match-vp">{m.victoryPoints} VP</strong>
                                     </div>
-                                    <div className="match-row-sub">
-                                        {!m.won && <span>Won by <strong>{m.winnerName}</strong> • </span>}
-                                        <span>{m.playerCount}P • {m.turnCount} turns</span>
-                                    </div>
-                                    <div className="match-chips">
-                                        <span className="match-chip">{m.citiesBuilt} Cities</span>
-                                        <span className="match-chip">{m.settlementsBuilt} Settle</span>
-                                        <span className="match-chip">{m.roadsBuilt} Roads</span>
-                                        {m.hadLongestRoad && (
-                                            <span className="match-chip award">Longest Road</span>
-                                        )}
-                                        {m.hadLargestArmy && (
-                                            <span className="match-chip award">Largest Force</span>
-                                        )}
-                                    </div>
+                                    <span className="muted-ink match-date">
+                                        {new Date(m.finishedAtUtc).toLocaleDateString()}
+                                    </span>
                                 </div>
-                            ))}
-                        </div>
-                    )}
-                </section>
-
-                <section className="parchment-panel">
-                    <div className="panel-header-bar compact">
-                        <h2 className="panel-heading sm">Friends Circle</h2>
-                        <span className="muted-ink">You &amp; your friends</span>
-                    </div>
-                    {!profileLoaded ? (
-                        <div className="lobby-empty-line">Loading friends circle…</div>
-                    ) : (
-                        <>
-                            <div className="rank-list">
-                                {friendsRanking.map((p, idx) => (
-                                    <div key={p.id} className={`rank-row ${p.isMe ? 'is-me' : ''}`}>
-                                        <span className="rank-left">
-                                            <span className="rank-pos">#{idx + 1}</span>
-                                            <strong>{p.username}</strong>
-                                            {p.isMe && <span className="you-tag">You</span>}
-                                        </span>
-                                        <span className="rank-stats">
-                                            <strong>{p.wins}W</strong>
-                                            <span className="muted-ink">{p.gamesPlayed}G</span>
-                                            {p.bestWinStreak >= 2 && (
-                                                <span className="match-chip award">Best {p.bestWinStreak}</span>
-                                            )}
-                                        </span>
-                                    </div>
-                                ))}
+                                <div className="match-row-sub">
+                                    {!m.won && <span>Won by <strong>{m.winnerName}</strong> • </span>}
+                                    <span>{m.playerCount}P • {m.turnCount} turns</span>
+                                </div>
+                                <div className="match-chips">
+                                    <span className="match-chip">{m.citiesBuilt} Cities</span>
+                                    <span className="match-chip">{m.settlementsBuilt} Settle</span>
+                                    <span className="match-chip">{m.roadsBuilt} Roads</span>
+                                    {m.hadLongestRoad && (
+                                        <span className="match-chip award">Longest Road</span>
+                                    )}
+                                    {m.hadLargestArmy && (
+                                        <span className="match-chip award">Largest Force</span>
+                                    )}
+                                </div>
                             </div>
-                            {friendsRanking.length <= 1 && (
-                                <div className="lobby-empty-line" style={{ marginTop: '0.5rem' }}>
-                                    Add friends to compare your island records.
-                                </div>
-                            )}
-                        </>
-                    )}
-                </section>
-            </div>
+                        ))}
+                    </div>
+                )}
+            </section>
         </div>
     );
 

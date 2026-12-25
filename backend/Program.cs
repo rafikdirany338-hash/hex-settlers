@@ -1031,17 +1031,6 @@ app.MapGet("/api/profile", async (ClaimsPrincipal cp, AppDbContext db, IPiiCrypt
         .Take(15)
         .ToListAsync();
 
-    var friendIds = await db.Friendships
-        .Where(f => f.Status == FriendshipStatus.Accepted && (f.RequesterId == myId || f.AddresseeId == myId))
-        .Select(f => f.RequesterId == myId ? f.AddresseeId : f.RequesterId)
-        .ToListAsync();
-
-    var circleUsers = await db.Users
-        .Where(u => u.Id == myId || friendIds.Contains(u.Id))
-        .OrderByDescending(u => u.Wins)
-        .ThenBy(u => u.GamesPlayed)
-        .ToListAsync();
-
     return Results.Ok(new
     {
         stats = new
@@ -1076,15 +1065,6 @@ app.MapGet("/api/profile", async (ClaimsPrincipal cp, AppDbContext db, IPiiCrypt
             m.HadLongestRoad,
             m.HadLargestArmy,
             m.FinishedAtUtc
-        }),
-        friendsRanking = circleUsers.Select(u => new
-        {
-            u.Id,
-            Username = crypto.Decrypt(u.Username),
-            u.Wins,
-            u.GamesPlayed,
-            u.BestWinStreak,
-            IsMe = u.Id == myId
         })
     });
 }).RequireAuthorization();
