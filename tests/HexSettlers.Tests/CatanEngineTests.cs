@@ -876,4 +876,58 @@ public class CatanEngineTests
         Assert.NotNull(endView.Players[0].Hand);
         Assert.NotNull(endView.Players[1].Hand);
     }
+
+    [Fact]
+    public void SetupRollOrder_SortsHighestDescending_WithFcfsTieBreak()
+    {
+        var seats = new List<(int? UserId, string Name, bool IsBot, BotDifficulty Difficulty)>
+        {
+            (1, "Alice", false, BotDifficulty.Medium),
+            (2, "Bob", false, BotDifficulty.Medium),
+            (3, "Carol", false, BotDifficulty.Medium),
+            (4, "Dave", false, BotDifficulty.Medium)
+        };
+        var s = CatanEngine.CreateGame("order-test", seats, new Random(7), rollForTurnOrder: true);
+        Assert.Equal(GamePhase.SetupRollOrder, s.Phase);
+
+        // Dave rolls FIRST and gets 9 (4+5)
+        Assert.True(CatanEngine.ApplyAction(s, 3, new GameActionRequest { Type = "RollForOrder" }, new ScriptedRandom(3, 4)).Ok);
+        // Duplicate roll rejected
+        Assert.False(CatanEngine.ApplyAction(s, 3, new GameActionRequest { Type = "RollForOrder" }, new ScriptedRandom(5, 5)).Ok);
+
+        // Bob rolls SECOND and gets 12 (6+6) -> highest!
+        Assert.True(CatanEngine.ApplyAction(s, 1, new GameActionRequest { Type = "RollForOrder" }, new ScriptedRandom(5, 5)).Ok);
+        // Alice rolls THIRD and gets 9 (3+6) -> tied with Dave, but Dave rolled FIRST (FCFS)!
+        Assert.True(CatanEngine.ApplyAction(s, 0, new GameActionRequest { Type = "RollForOrder" }, new ScriptedRandom(2, 5)).Ok);
+        // Carol rolls FOURTH and gets 4 (2+2) -> lowest
+        Assert.True(CatanEngine.ApplyAction(s, 2, new GameActionRequest { Type = "RollForOrder" }, new ScriptedRandom(1, 1)).Ok);
+
+        Assert.Equal(GamePhase.SetupSettlement, s.Phase);
+        Assert.Equal(0, s.CurrentSeat);
+        Assert.Empty(s.OrderRolls);
+
+        // Expected descending order with FCFS tie-break: Bob (12), Dave (9, 1st), Alice (9, 3rd), Carol (4)
+        Assert.Equal(["Bob", "Dave", "Alice", "Carol"], s.Players.Select(p => p.Name).ToArray());
+        Assert.Equal([0, 1, 2, 3], s.Players.Select(p => p.Seat).ToArray());
+    }
+
+    [Fact]
+    public void SetupRollOrder_BotAiAndAfkFallback_RollAutomatically()
+    {
+        var seats = new List<(int? UserId, string Name, bool IsBot, BotDifficulty Difficulty)>
+        {
+            (1, "Human", false, BotDifficulty.Medium),
+            (null, "Bot1", true, BotDifficulty.Easy)
+        };
+        var s = CatanEngine.CreateGame("order-bot-test", seats, new Random(19), rollForTurnOrder: true);
+
+        var botMove = BotAI.ChooseNextAction(s, new Random(19));
+        Assert.NotNull(botMove);
+        Assert.Equal(1, botMove!.Value.Seat);
+        Assert.Equal("RollForOrder", botMove.Value.Action.Type);
+
+        var fallback = BotAI.ChooseFallbackActionForSeat(s, 0, new Random(19));
+        Assert.NotNull(fallback);
+        Assert.Equal("RollForOrder", fallback!.Type);
+    }
 }

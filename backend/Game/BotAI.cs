@@ -117,6 +117,17 @@ public static class BotAI
             }
         }
 
+        // Handle pending bot turn-order rolls
+        if (s.Phase == GamePhase.SetupRollOrder)
+        {
+            foreach (var p in s.Players)
+            {
+                if (p.IsBot && !s.OrderRolls.ContainsKey(p.Seat))
+                    return (p.Seat, new GameActionRequest { Type = "RollForOrder" });
+            }
+            return null;
+        }
+
         // Handle pending bot discards
         foreach (var dSeat in s.PendingDiscardSeats)
         {
@@ -164,6 +175,12 @@ public static class BotAI
     public static GameActionRequest? ChooseFallbackActionForSeat(GameState s, int seat, Random rng)
     {
         if (s.Phase == GamePhase.GameOver) return null;
+        if (s.Phase == GamePhase.SetupRollOrder)
+        {
+            return !s.OrderRolls.ContainsKey(seat)
+                ? new GameActionRequest { Type = "RollForOrder" }
+                : null;
+        }
         if (s.Phase == GamePhase.Discard)
         {
             return s.PendingDiscardSeats.Contains(seat)

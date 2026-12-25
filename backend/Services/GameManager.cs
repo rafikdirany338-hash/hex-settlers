@@ -515,7 +515,7 @@ public class GameManager(
     {
         string gameId = Guid.NewGuid().ToString("N")[..10];
         var seats = slots.Select(s => (s.UserId, s.Name, s.IsBot, s.BotDifficulty)).ToList();
-        var state = CatanEngine.CreateGame(gameId, seats, Random.Shared);
+        var state = CatanEngine.CreateGame(gameId, seats, Random.Shared, rollForTurnOrder: true);
         var session = new GameSession
         {
             State = state,
@@ -547,8 +547,9 @@ public class GameManager(
             return;
         }
         bool waitingOnHuman =
+            (s.Phase == GamePhase.SetupRollOrder && s.Players.Any(p => !p.IsBot && !s.OrderRolls.ContainsKey(p.Seat))) ||
             (s.Phase == GamePhase.Discard && s.PendingDiscardSeats.Any(st => !s.Players[st].IsBot)) ||
-            (s.Phase != GamePhase.Discard && !s.Players[s.CurrentSeat].IsBot);
+            (s.Phase != GamePhase.Discard && s.Phase != GamePhase.SetupRollOrder && !s.Players[s.CurrentSeat].IsBot);
         s.TurnDeadlineUtc = waitingOnHuman ? DateTime.UtcNow.AddSeconds(TurnTimeoutSeconds) : null;
     }
 
@@ -578,7 +579,20 @@ public class GameManager(
                         if (session.State.TurnDeadlineUtc == null || DateTime.UtcNow < session.State.TurnDeadlineUtc.Value)
                             continue;
 
-                        if (session.State.Phase == GamePhase.Discard)
+                        if (session.State.Phase == GamePhase.SetupRollOrder)
+                        {
+                            var pendingHumans = session.State.Players
+                                .Where(p => !p.IsBot && !session.State.OrderRolls.ContainsKey(p.Seat))
+                                .Select(p => p.Seat)
+                                .ToList();
+                            foreach (var st in pendingHumans)
+                            {
+                                var res = CatanEngine.ApplyAction(session.State, st, new GameActionRequest { Type = "RollForOrder" }, Random.Shared);
+                                if (res.Ok)
+                                    changed = true;
+                            }
+                        }
+                        else if (session.State.Phase == GamePhase.Discard)
                         {
                             var pendingHumans = session.State.PendingDiscardSeats
                                 .Where(st => !session.State.Players[st].IsBot)
@@ -905,6 +919,7 @@ public class GameManager(
                         nextDelayMs = actedType switch
                         {
                             "RollDice" => 1250,
+                            "RollForOrder" => 650,
                             "BuildCity" or "BuildSettlement" or "BuildRoad" or "BuildRoadBuilding"
                                 or "BuyDevCard" or "PlayDevCard" or "MoveRobber" or "Steal"
                                 or "MaritimeTrade" or "ExecuteTrade" => 1350,

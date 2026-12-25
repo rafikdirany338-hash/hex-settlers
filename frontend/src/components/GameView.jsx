@@ -34,7 +34,8 @@ import {
     ClockIcon,
     TrophyIcon,
     SunIcon,
-    MoonIcon
+    MoonIcon,
+    DiceIcon
 } from './Icons.jsx';
 
 const EMPTY_RES = () => ({ Lumber: 0, Brick: 0, Wool: 0, Grain: 0, Ore: 0 });
@@ -149,6 +150,9 @@ export default function GameView({ game, hub, chat, onLeave, onRematch, onError,
     const isMyTurn = game.currentSeat === game.mySeat;
     const myHand = me?.hand || EMPTY_RES();
     const myColor = me?.color || '#d97706';
+    const orderRollsBySeat = Object.fromEntries((game.orderRolls || []).map((r) => [r.seat, r]));
+    const myOrderRoll = orderRollsBySeat[game.mySeat] || null;
+    const needOrderRoll = game.phase === 'SetupRollOrder' && !myOrderRoll;
     const needDiscard = game.phase === 'Discard' && game.pendingDiscardSeats.includes(game.mySeat);
     const discardRequired = me ? Math.floor(me.resourceCount / 2) : 0;
     const discardTotal = sumResources(discardMap);
@@ -981,7 +985,12 @@ export default function GameView({ game, hub, chat, onLeave, onRematch, onError,
                             </div>
                         )}
 
-                        {isMyTurn && game.phase === 'RollDice' ? (
+                        {needOrderRoll ? (
+                            <button type="button" className="primary-turn-btn roll" disabled={acting} onClick={() => act({ type: 'RollForOrder' })}>
+                                <DiceIcon size={20} />
+                                <span>Roll</span>
+                            </button>
+                        ) : isMyTurn && game.phase === 'RollDice' ? (
                             <button type="button" className="primary-turn-btn roll" disabled={acting} onClick={() => act({ type: 'RollDice' })}>
                                 <DieFace value={game.lastDie1 || 6} size={24} />
                                 <span>Roll</span>
@@ -1000,6 +1009,73 @@ export default function GameView({ game, hub, chat, onLeave, onRematch, onError,
                     </div>
                 </div>
             </footer>
+
+            {/* Roll for Turn Order Modal */}
+            {game.phase === 'SetupRollOrder' && (
+                <div className="modal-backdrop">
+                    <div className="modal-card parchment-modal order-roll-modal">
+                        <div className="modal-title-row">
+                            <DiceIcon size={22} />
+                            <h3>Roll for Turn Order</h3>
+                        </div>
+                        <p className="discard-summary">
+                            Highest roll places the first settlement and road. Ties are decided <strong>first-come, first-served</strong>.
+                        </p>
+                        <div className="order-roll-list">
+                            {[...game.players]
+                                .sort((a, b) => {
+                                    const ra = orderRollsBySeat[a.seat];
+                                    const rb = orderRollsBySeat[b.seat];
+                                    if (ra && !rb) return -1;
+                                    if (!ra && rb) return 1;
+                                    if (!ra && !rb) return a.seat - b.seat;
+                                    if (rb.total !== ra.total) return rb.total - ra.total;
+                                    return ra.sequence - rb.sequence;
+                                })
+                                .map((p) => {
+                                    const r = orderRollsBySeat[p.seat];
+                                    return (
+                                        <div key={p.seat} className={`order-roll-row ${p.isMe ? 'is-me' : ''} ${r ? 'rolled' : ''}`}>
+                                            <span className="row" style={{ gap: '0.45rem', flexWrap: 'nowrap', minWidth: 0 }}>
+                                                <span className="color-dot lg" style={{ background: p.color }} />
+                                                <strong className="order-roll-name">{p.name}</strong>
+                                                {p.isMe && <span className="you-tag">You</span>}
+                                            </span>
+                                            {r ? (
+                                                <span className="order-roll-result">
+                                                    <span className="order-roll-dice">
+                                                        <DieFace value={r.die1} size={22} />
+                                                        <DieFace value={r.die2} size={22} />
+                                                    </span>
+                                                    <strong className="order-roll-total">{r.total}</strong>
+                                                    <span className="order-roll-seq" title="Roll order (used to break ties)">#{r.sequence}</span>
+                                                </span>
+                                            ) : (
+                                                <span className="muted-ink">Waiting…</span>
+                                            )}
+                                        </div>
+                                    );
+                                })}
+                        </div>
+                        {needOrderRoll ? (
+                            <button
+                                type="button"
+                                className="btn-amber full scoreboard-btn-lg"
+                                disabled={acting}
+                                onClick={() => act({ type: 'RollForOrder' })}
+                            >
+                                <DiceIcon size={18} />
+                                <span>Roll Dice</span>
+                            </button>
+                        ) : (
+                            <div className="queue-banner" style={{ justifyContent: 'center' }}>
+                                <span className="queue-spinner" aria-hidden="true" />
+                                <span>You rolled <strong>{myOrderRoll?.total}</strong>! Waiting for remaining players…</span>
+                            </div>
+                        )}
+                    </div>
+                </div>
+            )}
 
             {/* Discard Modal */}
             {needDiscard && (

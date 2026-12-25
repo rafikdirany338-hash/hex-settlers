@@ -5394,3 +5394,69 @@ button:disabled {
         font-size: 0.64rem;
     }
 }
+
+/* ===== ROLL FOR TURN ORDER MODAL ===== */
+.order-roll-modal {
+    max-width: 440px;
+}
+
+.order-roll-list {
+    display: grid;
+    gap: 0.45rem;
+}
+
+.order-roll-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.6rem;
+    padding: 0.56rem 0.78rem;
+    border-radius: 10px;
+    background: var(--surface-card);
+    color: var(--ink);
+    border: 1px solid var(--surface-border);
+}
+
+.order-roll-row.is-me {
+    border-color: var(--amber);
+}
+
+.order-roll-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.order-roll-result {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    flex-shrink: 0;
+}
+
+.order-roll-dice {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.2rem;
+}
+
+.order-roll-total {
+    min-width: 24px;
+    text-align: center;
+    font-family: 'Cinzel', Georgia, serif;
+    font-size: 1.05rem;
+    font-weight: 800;
+    color: var(--surface-heading);
+    font-variant-numeric: tabular-nums;
+}
+
+.order-roll-seq {
+    font-size: 0.68rem;
+    font-weight: 800;
+    padding: 0.12rem 0.4rem;
+    border-radius: 999px;
+    background: var(--btn-subtle-bg);
+    color: var(--ink-soft);
+    border: 1px solid var(--surface-border);
+    font-variant-numeric: tabular-nums;
+}

@@ -19,7 +19,8 @@ public static class CatanEngine
     public static GameState CreateGame(
         string gameId,
         List<(int? UserId, string Name, bool IsBot, BotDifficulty Difficulty)> seats,
-        Random rng)
+        Random rng,
+        bool rollForTurnOrder = false)
     {
         var state = new GameState { GameId = gameId };
         BoardGenerator.Generate(state, rng);
@@ -48,8 +49,16 @@ public static class CatanEngine
         }
 
         state.CurrentSeat = 0;
-        state.Phase = GamePhase.SetupSettlement;
-        state.AddLog($"Game started. {state.Players[0].Name} places the first settlement.");
+        if (rollForTurnOrder && seats.Count > 1)
+        {
+            state.Phase = GamePhase.SetupRollOrder;
+            state.AddLog("Roll dice to determine starting turn order (highest goes first; ties broken first-come, first-served).");
+        }
+        else
+        {
+            state.Phase = GamePhase.SetupSettlement;
+            state.AddLog($"Game started. {state.Players[0].Name} places the first settlement.");
+        }
         return state;
     }
 
@@ -169,10 +178,16 @@ public static class CatanEngine
         int vpBefore = GetPublicVp(s, actorSeat);
         int? lrBefore = s.LongestRoadSeat;
         int? laBefore = s.LargestArmySeat;
+        string actorNameBefore = s.Players[actorSeat].Name;
+        string actorColorBefore = s.Players[actorSeat].Color;
 
         ActionResult result;
         // Actions allowed outside CurrentSeat turn
-        if (req.Type == "Discard")
+        if (req.Type == "RollForOrder")
+        {
+            result = HandleRollForOrder(s, actorSeat, rng);
+        }
+        else if (req.Type == "Discard")
         {
             result = HandleDiscard(s, actorSeat, req.Resources);
         }
@@ -209,23 +224,64 @@ public static class CatanEngine
         }
 
         if (result.Ok)
-            RecordLastAction(s, actorSeat, req, vpBefore, lrBefore, laBefore);
+            RecordLastAction(s, actorSeat, actorNameBefore, actorColorBefore, req, vpBefore, lrBefore, laBefore);
 
         return result;
+    }
+
+    private static ActionResult HandleRollForOrder(GameState s, int actorSeat, Random rng)
+    {
+        if (s.Phase != GamePhase.SetupRollOrder)
+            return new(false, "Not in turn-order roll phase.");
+        if (s.OrderRolls.ContainsKey(actorSeat))
+            return new(false, "You already rolled for turn order.");
+
+        int d1 = rng.Next(1, 7);
+        int d2 = rng.Next(1, 7);
+        int total = d1 + d2;
+        int seq = ++s.OrderRollCounter;
+
+        s.LastDie1 = d1;
+        s.LastDie2 = d2;
+        s.RollSequence++;
+        s.OrderRolls[actorSeat] = new OrderRollResult(actorSeat, d1, d2, total, seq);
+        s.AddLog($"{s.Players[actorSeat].Name} rolled {d1} + {d2} = {total} for turn order.");
+
+        if (s.OrderRolls.Count >= s.Players.Count)
+        {
+            var ordered = s.Players
+                .OrderByDescending(p => s.OrderRolls[p.Seat].Total)
+                .ThenBy(p => s.OrderRolls[p.Seat].Sequence) // First-come, first-served on ties
+                .ToList();
+
+            var orderText = string.Join(" → ", ordered.Select(p => $"{p.Name} ({s.OrderRolls[p.Seat].Total})"));
+            for (int i = 0; i < ordered.Count; i++)
+                ordered[i].Seat = i;
+
+            s.Players = ordered;
+            s.OrderRolls.Clear();
+            s.SetupStep = 0;
+            s.CurrentSeat = 0;
+            s.Phase = GamePhase.SetupSettlement;
+            s.AddLog($"Turn order: {orderText}. {s.Players[0].Name} places the first settlement!");
+        }
+
+        return new(true);
     }
 
     private static void RecordLastAction(
         GameState s,
         int actorSeat,
+        string actorName,
+        string actorColor,
         GameActionRequest req,
         int vpBefore,
         int? lrBefore,
         int? laBefore)
     {
-        var actor = s.Players[actorSeat];
-        int vpDelta = Math.Max(0, GetPublicVp(s, actorSeat) - vpBefore);
-        bool claimedLR = s.LongestRoadSeat == actorSeat && lrBefore != actorSeat;
-        bool claimedLA = s.LargestArmySeat == actorSeat && laBefore != actorSeat;
+        int vpDelta = req.Type == "RollForOrder" ? 0 : Math.Max(0, GetPublicVp(s, actorSeat) - vpBefore);
+        bool claimedLR = req.Type != "RollForOrder" && s.LongestRoadSeat == actorSeat && lrBefore != actorSeat;
+        bool claimedLA = req.Type != "RollForOrder" && s.LargestArmySeat == actorSeat && laBefore != actorSeat;
 
         string targetName = req.TargetSeat is >= 0 && req.TargetSeat < s.Players.Count
             ? s.Players[req.TargetSeat.Value].Name
@@ -233,6 +289,9 @@ public static class CatanEngine
 
         string summary = req.Type switch
         {
+            "RollForOrder" => s.Phase == GamePhase.SetupSettlement
+                ? $"rolled {s.LastDie1 + s.LastDie2} — {s.Players[0].Name} goes first!"
+                : $"rolled {s.LastDie1 + s.LastDie2} for turn order",
             "PlaceSetupSettlement" => "placed a starting Settlement (+1 VP)",
             "PlaceSetupRoad" => "placed a starting Road",
             "RollDice" => (s.LastDie1 + s.LastDie2) == 7
@@ -276,8 +335,8 @@ public static class CatanEngine
         {
             Sequence = ++s.ActionSequence,
             Seat = actorSeat,
-            PlayerName = actor.Name,
-            PlayerColor = actor.Color,
+            PlayerName = actorName,
+            PlayerColor = actorColor,
             Kind = req.Type,
             Summary = summary,
             VertexId = vertexId,
@@ -1049,6 +1108,7 @@ public static class CatanEngine
             FreeRoadsRemaining = s.FreeRoadsRemaining,
             PendingDiscardSeats = [.. s.PendingDiscardSeats],
             StealCandidateSeats = [.. s.StealCandidateSeats],
+            OrderRolls = s.OrderRolls.Values.OrderBy(r => r.Sequence).ToList(),
             LongestRoadSeat = s.LongestRoadSeat,
             LargestArmySeat = s.LargestArmySeat,
             WinnerSeat = s.WinnerSeat,

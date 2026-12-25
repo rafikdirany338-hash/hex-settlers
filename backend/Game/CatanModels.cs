@@ -8,6 +8,7 @@ public enum BotDifficulty { Easy, Medium, Hard }
 
 public enum GamePhase
 {
+    SetupRollOrder,
     SetupSettlement,
     SetupRoad,
     RollDice,
@@ -21,6 +22,7 @@ public enum GamePhase
 
 public record Point2D(double X, double Y);
 public record ResourcePayout(int VertexId, int HexId, int Seat, ResourceType Resource, int Amount);
+public record OrderRollResult(int Seat, int Die1, int Die2, int Total, int Sequence);
 
 public class HexTile
 {
@@ -163,6 +165,8 @@ public class GameState
 
     public List<int> PendingDiscardSeats { get; set; } = [];
     public List<int> StealCandidateSeats { get; set; } = [];
+    public Dictionary<int, OrderRollResult> OrderRolls { get; set; } = new();
+    public int OrderRollCounter { get; set; }
     public int? LongestRoadSeat { get; set; }
     public int? LargestArmySeat { get; set; }
     public int? WinnerSeat { get; set; }
@@ -250,6 +254,7 @@ public class ClientGameView
     public int FreeRoadsRemaining { get; set; }
     public List<int> PendingDiscardSeats { get; set; } = [];
     public List<int> StealCandidateSeats { get; set; } = [];
+    public List<OrderRollResult> OrderRolls { get; set; } = [];
     public int? LongestRoadSeat { get; set; }
     public int? LargestArmySeat { get; set; }
     public int? WinnerSeat { get; set; }
