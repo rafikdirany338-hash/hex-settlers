@@ -12,9 +12,12 @@ import {
     EyeIcon,
     LogOutIcon,
     VolumeOnIcon,
-    VolumeOffIcon
+    VolumeOffIcon,
+    SunIcon,
+    MoonIcon
 } from './Icons.jsx';
 import { isMuted, toggleMute, playVictory, playDefeat } from '../sound.js';
+import { getResolvedTheme, toggleTheme } from '../theme.js';
 
 const fanfarePlayedGames = new Set();
 
@@ -63,7 +66,14 @@ function rankOrdinal(rank) {
 
 export default function ScoreboardView({ game, onRematch, onLeave, onViewBoard }) {
     const [muted, setMutedState] = useState(() => isMuted());
+    const [resolvedTheme, setResolvedTheme] = useState(() => getResolvedTheme());
     const [rematching, setRematching] = useState(false);
+
+    useEffect(() => {
+        const sync = () => setResolvedTheme(getResolvedTheme());
+        window.addEventListener('hexsettlers-theme-change', sync);
+        return () => window.removeEventListener('hexsettlers-theme-change', sync);
+    }, []);
 
     const ranked = useMemo(() => {
         return [...(game?.players || [])].sort((a, b) => {
@@ -151,6 +161,15 @@ export default function ScoreboardView({ game, onRematch, onLeave, onViewBoard }
                     <span className="scoreboard-tag">Match Results</span>
                 </div>
                 <div className="scoreboard-topbar-right">
+                    <button
+                        type="button"
+                        className="wood-btn sm icon-only-btn"
+                        onClick={toggleTheme}
+                        title={resolvedTheme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+                        aria-label={resolvedTheme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+                    >
+                        {resolvedTheme === 'dark' ? <SunIcon size={14} /> : <MoonIcon size={14} />}
+                    </button>
                     <button
                         type="button"
                         className="wood-btn sm icon-only-btn"

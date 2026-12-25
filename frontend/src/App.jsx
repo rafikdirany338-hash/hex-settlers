@@ -4,7 +4,8 @@ import AuthView from './components/AuthView.jsx';
 import LobbyView from './components/LobbyView.jsx';
 import GameView from './components/GameView.jsx';
 import ScoreboardView from './components/ScoreboardView.jsx';
-import { CrestLogo, RefreshIcon, LogOutIcon } from './components/Icons.jsx';
+import { CrestLogo, RefreshIcon, LogOutIcon, SunIcon, MoonIcon } from './components/Icons.jsx';
+import { getThemeMode, getResolvedTheme, applyThemeMode, toggleTheme } from './theme.js';
 
 function isAuthError(err) {
     const status = err?.status ?? err?.statusCode;
@@ -29,8 +30,26 @@ export default function App() {
     const [inspectBoard, setInspectBoard] = useState(false);
     const [chat, setChat] = useState([]);
     const [toast, setToast] = useState('');
+    const [resolvedTheme, setResolvedTheme] = useState(() => getResolvedTheme());
     const pendingJoinRef = useRef('');
     const lastGameIdRef = useRef(null);
+
+    useEffect(() => {
+        const sync = () => setResolvedTheme(getResolvedTheme());
+        const onMedia = () => {
+            if (getThemeMode() === 'system') applyThemeMode('system');
+            sync();
+        };
+        window.addEventListener('hexsettlers-theme-change', sync);
+        const mq = typeof window.matchMedia === 'function'
+            ? window.matchMedia('(prefers-color-scheme: dark)')
+            : null;
+        mq?.addEventListener?.('change', onMedia);
+        return () => {
+            window.removeEventListener('hexsettlers-theme-change', sync);
+            mq?.removeEventListener?.('change', onMedia);
+        };
+    }, []);
 
     // Capture ?join=LOBBY_CODE from shareable invite links
     useEffect(() => {
@@ -328,6 +347,15 @@ export default function App() {
                     </div>
                     <div className="row" style={{ gap: '0.55rem', flexWrap: 'nowrap' }}>
                         <span className="topbar-user">{user.username}</span>
+                        <button
+                            type="button"
+                            className="wood-btn sm icon-only-btn"
+                            onClick={toggleTheme}
+                            title={resolvedTheme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+                            aria-label={resolvedTheme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+                        >
+                            {resolvedTheme === 'dark' ? <SunIcon size={14} /> : <MoonIcon size={14} />}
+                        </button>
                         <button type="button" className="wood-btn sm" onClick={logout}>
                             <LogOutIcon size={14} />
                             <span className="hide-xs">Log Out</span>

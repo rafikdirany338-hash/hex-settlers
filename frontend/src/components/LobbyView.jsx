@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { apiFetch } from '../api.js';
+import { getThemeMode, setThemeMode } from '../theme.js';
 import {
     CrownIcon,
     PieceIcon,
@@ -12,7 +13,9 @@ import {
     LinkIcon,
     ShieldIcon,
     PathIcon,
-    SwordIcon
+    SwordIcon,
+    SunIcon,
+    MoonIcon
 } from './Icons.jsx';
 
 function botTierLabel(diff) {
@@ -65,6 +68,14 @@ export default function LobbyView({
     // Career Profile & Match History
     const [profile, setProfile] = useState(null);
     const [profileLoaded, setProfileLoaded] = useState(false);
+
+    // Appearance mode
+    const [themeMode, setThemeModeState] = useState(() => getThemeMode());
+    useEffect(() => {
+        const sync = () => setThemeModeState(getThemeMode());
+        window.addEventListener('hexsettlers-theme-change', sync);
+        return () => window.removeEventListener('hexsettlers-theme-change', sync);
+    }, []);
 
     // Account: Change Username state
     const [newUsername, setNewUsername] = useState(user.username || '');
@@ -489,6 +500,34 @@ export default function LobbyView({
 
                 {pwdErr && <div className="banner-err" role="alert">{pwdErr}</div>}
                 {pwdMsg && <div className="banner-ok" role="status">{pwdMsg}</div>}
+            </section>
+
+            <section className="parchment-panel account-appearance-card">
+                <div className="panel-header-bar compact">
+                    <div>
+                        <h2 className="panel-heading sm">Appearance</h2>
+                        <span className="muted-ink">Match your device theme or pick Light or Dark mode.</span>
+                    </div>
+                </div>
+                <div className="theme-segmented" role="radiogroup" aria-label="Color theme">
+                    {[
+                        { id: 'system', label: 'System' },
+                        { id: 'light', label: 'Light', icon: <SunIcon size={14} /> },
+                        { id: 'dark', label: 'Dark', icon: <MoonIcon size={14} /> }
+                    ].map((opt) => (
+                        <button
+                            key={opt.id}
+                            type="button"
+                            role="radio"
+                            aria-checked={themeMode === opt.id}
+                            className={`theme-seg-btn ${themeMode === opt.id ? 'active' : ''}`}
+                            onClick={() => setThemeMode(opt.id)}
+                        >
+                            {opt.icon}
+                            <span>{opt.label}</span>
+                        </button>
+                    ))}
+                </div>
             </section>
         </div>
     );

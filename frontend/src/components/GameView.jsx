@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { RESOURCES, RES_META, DEV_META, BUILD_COSTS, canAfford, sumResources } from '../api.js';
+import { getResolvedTheme, toggleTheme } from '../theme.js';
 import {
     isMuted,
     toggleMute,
@@ -31,7 +32,9 @@ import {
     VolumeOffIcon,
     HelpIcon,
     ClockIcon,
-    TrophyIcon
+    TrophyIcon,
+    SunIcon,
+    MoonIcon
 } from './Icons.jsx';
 
 const EMPTY_RES = () => ({ Lumber: 0, Brick: 0, Wool: 0, Grain: 0, Ore: 0 });
@@ -104,6 +107,13 @@ export default function GameView({ game, hub, chat, onLeave, onRematch, onError,
     const [vpPop, setVpPop] = useState(null);
     const [dicePop, setDicePop] = useState(false);
     const [muted, setMutedState] = useState(() => isMuted());
+    const [resolvedTheme, setResolvedTheme] = useState(() => getResolvedTheme());
+
+    useEffect(() => {
+        const sync = () => setResolvedTheme(getResolvedTheme());
+        window.addEventListener('hexsettlers-theme-change', sync);
+        return () => window.removeEventListener('hexsettlers-theme-change', sync);
+    }, []);
     const [showRules, setShowRules] = useState(false);
     const [secondsLeft, setSecondsLeft] = useState(null);
     const lastSeqRef = useRef(game.rollSequence || 0);
@@ -617,6 +627,15 @@ export default function GameView({ game, hub, chat, onLeave, onRematch, onError,
                     <span className="hud-chip desktop-only" title="Development cards remaining in deck">
                         <DevCardIcon size={14} /> <strong>{game.devDeckCount}</strong>
                     </span>
+                    <button
+                        type="button"
+                        className="wood-btn sm icon-only-btn"
+                        onClick={toggleTheme}
+                        title={resolvedTheme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+                        aria-label={resolvedTheme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+                    >
+                        {resolvedTheme === 'dark' ? <SunIcon size={14} /> : <MoonIcon size={14} />}
+                    </button>
                     <button
                         type="button"
                         className="wood-btn sm icon-only-btn"
