@@ -1032,8 +1032,7 @@ app.MapGet("/api/leaderboard", async (AppDbContext db, IPiiCryptoService crypto)
         u.Id,
         Username = crypto.Decrypt(u.Username),
         u.Wins,
-        u.GamesPlayed,
-        WinRate = u.GamesPlayed > 0 ? (int)Math.Round((double)u.Wins / u.GamesPlayed * 100) : 0
+        u.GamesPlayed
     });
 }).RequireAuthorization();
 

@@ -217,7 +217,6 @@ export default function LobbyView({
         }
     }
 
-    const winRate = user.gamesPlayed > 0 ? Math.round((user.wins / user.gamesPlayed) * 100) : 0;
     const incomingCount = friendsData.incoming.length;
 
     const ranksPanel = (
@@ -241,7 +240,7 @@ export default function LobbyView({
                                 </span>
                                 <span className="rank-stats">
                                     <strong>{p.wins}W</strong>
-                                    <span className="muted-ink">{p.gamesPlayed}G • {p.winRate}%</span>
+                                    <span className="muted-ink">{p.gamesPlayed}G</span>
                                 </span>
                             </div>
                         ))}
@@ -471,7 +470,7 @@ export default function LobbyView({
                     <div className="lobby-calm-header">
                         <h2 className="panel-heading">Play</h2>
                         <span className="lobby-stat-line">
-                            {user.wins}W • {user.gamesPlayed}G • {winRate}% win rate
+                            {user.wins} Wins • {user.gamesPlayed} Games
                         </span>
                     </div>
 
