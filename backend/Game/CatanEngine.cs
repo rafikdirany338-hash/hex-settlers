@@ -1148,6 +1148,7 @@ public static class CatanEngine
                     UserId = p.UserId,
                     Name = p.Name,
                     Color = p.Color,
+                    AvatarId = p.AvatarId,
                     IsBot = p.IsBot,
                     BotDifficulty = p.BotDifficulty,
                     IsMe = p.Seat == viewerSeat,

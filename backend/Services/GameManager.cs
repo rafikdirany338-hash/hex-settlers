@@ -11,6 +11,7 @@ public class LobbySlot
 {
     public int? UserId { get; set; }
     public string Name { get; set; } = "";
+    public string AvatarId { get; set; } = "captain";
     public bool IsBot { get; set; }
     public BotDifficulty BotDifficulty { get; set; } = BotDifficulty.Medium;
 }
@@ -58,6 +59,8 @@ public class GameManager(
 
     private const int TurnTimeoutSeconds = 75;
     private const int MaxLobbyNameLength = 40;
+    public static readonly string[] AvailableAvatars = ["captain", "merchant", "navigator", "artisan"];
+    private readonly ConcurrentDictionary<int, string> _userAvatars = new();
     private readonly ConcurrentDictionary<string, List<LobbySlot>> _finishedRosters = new();
     private readonly ConcurrentDictionary<string, string> _rematchLobbies = new();
     private readonly ConcurrentDictionary<(int UserId, string Bucket), Queue<DateTime>> _userRateLimits = new();
@@ -185,6 +188,7 @@ public class GameManager(
             {
                 UserId = s.UserId,
                 Name = s.Name,
+                AvatarId = s.AvatarId,
                 IsBot = s.IsBot,
                 BotDifficulty = s.BotDifficulty
             }).ToList(),
@@ -238,6 +242,50 @@ public class GameManager(
         return null;
     }
 
+    private string PickAvailableAvatar(IEnumerable<LobbySlot> existingSlots, string? preferred)
+    {
+        var taken = existingSlots
+            .Where(s => !s.IsBot && !string.IsNullOrWhiteSpace(s.AvatarId))
+            .Select(s => s.AvatarId)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        if (!string.IsNullOrWhiteSpace(preferred) &&
+            AvailableAvatars.Contains(preferred, StringComparer.OrdinalIgnoreCase) &&
+            !taken.Contains(preferred))
+        {
+            return preferred.ToLowerInvariant();
+        }
+
+        return AvailableAvatars.FirstOrDefault(a => !taken.Contains(a)) ?? "captain";
+    }
+
+    public (bool Ok, string? Error, LobbyRoom? Room) SetUserAvatar(int userId, string avatarId)
+    {
+        var normalized = (avatarId ?? "").Trim().ToLowerInvariant();
+        if (!AvailableAvatars.Contains(normalized, StringComparer.OrdinalIgnoreCase))
+            return (false, "Invalid character selection.", null);
+
+        foreach (var l in Lobbies.Values)
+        {
+            lock (l)
+            {
+                var mySlot = l.Slots.FirstOrDefault(s => s.UserId == userId);
+                if (mySlot == null) continue;
+                bool takenByOther = l.Slots.Any(s => !s.IsBot && s.UserId != userId &&
+                    string.Equals(s.AvatarId, normalized, StringComparison.OrdinalIgnoreCase));
+                if (takenByOther)
+                    return (false, "That character is already taken by another player in your party.", null);
+
+                mySlot.AvatarId = normalized;
+                _userAvatars[userId] = normalized;
+                return (true, null, CloneLobby(l));
+            }
+        }
+
+        _userAvatars[userId] = normalized;
+        return (true, null, null);
+    }
+
     public (bool Ok, string? Error, LobbyRoom? Room, string? LeftLobbyId, LobbyRoom? OldRoom) CreateLobby(
         int hostId, string hostName, int maxPlayers, bool isPrivate, string? name)
     {
@@ -257,13 +305,14 @@ public class GameManager(
         }
 
         maxPlayers = Math.Clamp(maxPlayers, 2, 4);
+        var hostAvatar = PickAvailableAvatar([], _userAvatars.GetValueOrDefault(hostId));
         var room = new LobbyRoom
         {
             HostUserId = hostId,
             MaxPlayers = maxPlayers,
             IsPrivate = isPrivate,
             Name = SanitizeLobbyName(name, $"{hostName}'s Table"),
-            Slots = [new LobbySlot { UserId = hostId, Name = hostName }]
+            Slots = [new LobbySlot { UserId = hostId, Name = hostName, AvatarId = hostAvatar }]
         };
         Lobbies[room.LobbyId] = room;
         return (true, null, CloneLobby(room), leftLobbyId, oldRoom);
@@ -294,7 +343,8 @@ public class GameManager(
             room.PendingInvites.RemoveAll(p => p.UserId == userId);
             if (room.Slots.Any(s => s.UserId == userId)) return (true, null, CloneLobby(room), leftLobbyId, oldRoom);
             if (room.Slots.Count >= room.MaxPlayers) return (false, "Lobby is full.", null, leftLobbyId, oldRoom);
-            room.Slots.Add(new LobbySlot { UserId = userId, Name = username });
+            var avatar = PickAvailableAvatar(room.Slots, _userAvatars.GetValueOrDefault(userId));
+            room.Slots.Add(new LobbySlot { UserId = userId, Name = username, AvatarId = avatar });
             return (true, null, CloneLobby(room), leftLobbyId, oldRoom);
         }
     }
@@ -451,9 +501,12 @@ public class GameManager(
             queueSize = q.Count;
             if (q.Count >= playerCount)
             {
-                matchedSlots = q.Take(playerCount)
-                    .Select(x => new LobbySlot { UserId = x.UserId, Name = x.Username })
-                    .ToList();
+                matchedSlots = [];
+                foreach (var x in q.Take(playerCount))
+                {
+                    var avatar = PickAvailableAvatar(matchedSlots, _userAvatars.GetValueOrDefault(x.UserId));
+                    matchedSlots.Add(new LobbySlot { UserId = x.UserId, Name = x.Username, AvatarId = avatar });
+                }
                 q.RemoveRange(0, playerCount);
                 queueSize = q.Count;
             }
@@ -516,6 +569,8 @@ public class GameManager(
         string gameId = Guid.NewGuid().ToString("N")[..10];
         var seats = slots.Select(s => (s.UserId, s.Name, s.IsBot, s.BotDifficulty)).ToList();
         var state = CatanEngine.CreateGame(gameId, seats, Random.Shared, rollForTurnOrder: true);
+        for (int i = 0; i < slots.Count && i < state.Players.Count; i++)
+            state.Players[i].AvatarId = slots[i].AvatarId;
         var session = new GameSession
         {
             State = state,
@@ -523,6 +578,7 @@ public class GameManager(
             {
                 UserId = s.UserId,
                 Name = s.Name,
+                AvatarId = s.AvatarId,
                 IsBot = s.IsBot,
                 BotDifficulty = s.BotDifficulty
             }).ToList()

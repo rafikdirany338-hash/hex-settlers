@@ -288,6 +288,18 @@ public class GameHub(GameManager gm, IServiceScopeFactory scopeFactory, IPiiCryp
         await Clients.All.SendAsync("LobbiesUpdated", gm.GetPublicLobbies());
     }
 
+    public async Task SelectAvatar(string avatarId)
+    {
+        var (ok, err, room) = gm.SetUserAvatar(CurrentUserId, avatarId);
+        if (!ok)
+        {
+            await Clients.Caller.SendAsync("Error", err ?? "Could not change character.");
+            return;
+        }
+        if (room != null)
+            await Clients.Group($"lobby:{room.LobbyId}").SendAsync("LobbyUpdated", room);
+    }
+
     public async Task UpdateLobbySettings(string lobbyId, int maxPlayers, bool isPrivate, string? name)
     {
         if (!gm.CheckUserRateLimit(CurrentUserId, "lobby", 10, TimeSpan.FromSeconds(60)))

@@ -83,6 +83,7 @@ public class PlayerState
     public int? UserId { get; set; }
     public string Name { get; set; } = "";
     public string Color { get; set; } = "";
+    public string AvatarId { get; set; } = "captain";
     public bool IsBot { get; set; }
     public BotDifficulty BotDifficulty { get; set; } = BotDifficulty.Medium;
 
@@ -211,6 +212,7 @@ public class ClientPlayerView
     public int? UserId { get; set; }
     public string Name { get; set; } = "";
     public string Color { get; set; } = "";
+    public string AvatarId { get; set; } = "captain";
     public bool IsBot { get; set; }
     public BotDifficulty BotDifficulty { get; set; }
     public bool IsMe { get; set; }

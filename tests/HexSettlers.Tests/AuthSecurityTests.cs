@@ -426,4 +426,30 @@ public class AuthSecurityTests
         Assert.Equal(3, updated.MaxPlayers);
         Assert.Equal("Public Island", updated.Name);
     }
+
+    [Fact]
+    public void GameManager_Avatars_AreUniquePerPartyAndEnforcedOnChange()
+    {
+        var gm = new GameManager(null!, null!, CreateCrypto(), NullLogger<GameManager>.Instance);
+        var (_, _, party, _) = gm.EnsurePartyForUser(50, "P1");
+        gm.JoinLobby(party!.LobbyId, 51, "P2");
+        gm.JoinLobby(party.LobbyId, 52, "P3");
+        var (_, _, full, _, _) = gm.JoinLobby(party.LobbyId, 53, "P4");
+
+        // All 4 human players automatically receive distinct characters
+        var avatars = full!.Slots.Select(s => s.AvatarId).ToList();
+        Assert.Equal(4, avatars.Distinct().Count());
+
+        // P2 cannot pick P1's avatar
+        var p1Avatar = full.Slots[0].AvatarId;
+        var (badOk, _, _) = gm.SetUserAvatar(51, p1Avatar);
+        Assert.False(badOk);
+
+        // P2 can switch to an unused avatar after P3 leaves
+        var p3Avatar = full.Slots[2].AvatarId;
+        gm.LeaveLobby(party.LobbyId, 52);
+        var (ok, err, updated) = gm.SetUserAvatar(51, p3Avatar);
+        Assert.True(ok, err);
+        Assert.Equal(p3Avatar, updated!.Slots.First(s => s.UserId == 51).AvatarId);
+    }
 }

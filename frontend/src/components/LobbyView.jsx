@@ -1,8 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { apiFetch } from '../api.js';
-import { getThemeMode, setThemeMode } from '../theme.js';
 import { isMuted, toggleMute } from '../sound.js';
-import SettlerAvatar from './SettlerAvatar.jsx';
+import SettlerAvatar, { CHARACTERS } from './SettlerAvatar.jsx';
 import {
     CrestLogo,
     CrownIcon,
@@ -23,7 +22,6 @@ import {
     VolumeOnIcon,
     VolumeOffIcon,
     LogOutIcon,
-    GearIcon,
     BookIcon,
     UserPlusIcon,
     DiceIcon,
@@ -80,7 +78,7 @@ export default function LobbyView({
     onDismissInvite
 }) {
     const [screen, setScreen] = useState('hub'); // 'hub' | 'play'
-    const [activeModal, setActiveModal] = useState(null); // null | 'profile' | 'friends' | 'tables' | 'rules' | 'settings' | 'addSlot'
+    const [activeModal, setActiveModal] = useState(null); // null | 'profile' | 'friends' | 'tables' | 'rules' | 'account' | 'addSlot' | 'character'
 
     const [maxPlayers, setMaxPlayers] = useState(4);
     const [isPrivate, setIsPrivate] = useState(false);
@@ -96,13 +94,26 @@ export default function LobbyView({
     const [profile, setProfile] = useState(null);
     const [profileLoaded, setProfileLoaded] = useState(false);
 
-    // Appearance mode
-    const [themeMode, setThemeModeState] = useState(() => getThemeMode());
+    // Character selection (persisted locally and synced with server)
+    const [selectedAvatar, setSelectedAvatar] = useState(() => {
+        try {
+            const saved = window.localStorage.getItem('hexsettlers_avatar');
+            if (saved && CHARACTERS.some((c) => c.id === saved)) return saved;
+        } catch { /* ignore */ }
+        return 'captain';
+    });
     useEffect(() => {
-        const sync = () => setThemeModeState(getThemeMode());
-        window.addEventListener('hexsettlers-theme-change', sync);
-        return () => window.removeEventListener('hexsettlers-theme-change', sync);
-    }, []);
+        if (hub && !lobby) {
+            hub.invoke('SelectAvatar', selectedAvatar).catch(() => {});
+        }
+    }, [hub]);
+
+    function handleSelectCharacter(charId) {
+        setSelectedAvatar(charId);
+        try { window.localStorage.setItem('hexsettlers_avatar', charId); } catch { /* ignore */ }
+        hub.invoke('SelectAvatar', charId).catch(() => {});
+        setActiveModal(null);
+    }
 
     // Account: Change Username state
     const [newUsername, setNewUsername] = useState(user.username || '');
@@ -140,7 +151,7 @@ export default function LobbyView({
     }, [activeModal]);
 
     useEffect(() => {
-        if (activeModal === 'settings') {
+        if (activeModal === 'account') {
             setNewUsername(user.username || '');
         }
     }, [activeModal, user.username]);
@@ -449,9 +460,9 @@ export default function LobbyView({
                             <BookIcon size={20} />
                             <span>Rules</span>
                         </button>
-                        <button type="button" className="hub-rail-btn" onClick={() => setActiveModal('settings')}>
-                            <GearIcon size={20} />
-                            <span>Settings</span>
+                        <button type="button" className="hub-rail-btn" onClick={() => setActiveModal('account')}>
+                            <KeyIcon size={20} />
+                            <span>Account</span>
                         </button>
                     </nav>
 
@@ -499,16 +510,44 @@ export default function LobbyView({
                                                 </span>
                                             </div>
                                             <div className="hub-avatar-wrap">
-                                                <SettlerAvatar
-                                                    seatIndex={item.slotIndex}
-                                                    isBot={s.isBot}
-                                                    botDifficulty={s.botDifficulty}
-                                                    isLeader={isSeatHost}
-                                                    size={isSeatHost ? 124 : 108}
-                                                />
+                                                {isMe ? (
+                                                    <button
+                                                        type="button"
+                                                        className="hub-avatar-btn"
+                                                        onClick={() => setActiveModal('character')}
+                                                        title="Choose your character"
+                                                    >
+                                                        <SettlerAvatar
+                                                            avatarId={s.avatarId || selectedAvatar}
+                                                            seatIndex={item.slotIndex}
+                                                            isBot={false}
+                                                            isLeader={isSeatHost}
+                                                            size={isSeatHost ? 124 : 108}
+                                                        />
+                                                    </button>
+                                                ) : (
+                                                    <SettlerAvatar
+                                                        avatarId={s.avatarId}
+                                                        seatIndex={item.slotIndex}
+                                                        isBot={s.isBot}
+                                                        botDifficulty={s.botDifficulty}
+                                                        isLeader={isSeatHost}
+                                                        size={isSeatHost ? 124 : 108}
+                                                    />
+                                                )}
                                             </div>
                                             <div className="hub-slot-footer">
-                                                {canRemove ? (
+                                                {isMe ? (
+                                                    <button
+                                                        type="button"
+                                                        className="hub-hex-action edit"
+                                                        onClick={() => setActiveModal('character')}
+                                                        title="Choose character"
+                                                        aria-label="Choose character"
+                                                    >
+                                                        ✎
+                                                    </button>
+                                                ) : canRemove ? (
                                                     <button
                                                         type="button"
                                                         className="hub-hex-action remove"
@@ -597,9 +636,9 @@ export default function LobbyView({
                             <BookIcon size={18} />
                             <span>Rules</span>
                         </button>
-                        <button type="button" className="hub-mobile-rail-btn" onClick={() => setActiveModal('settings')}>
-                            <GearIcon size={18} />
-                            <span>Settings</span>
+                        <button type="button" className="hub-mobile-rail-btn" onClick={() => setActiveModal('account')}>
+                            <KeyIcon size={18} />
+                            <span>Account</span>
                         </button>
                     </div>
 
@@ -727,7 +766,7 @@ export default function LobbyView({
                                     <DiceIcon size={18} />
                                     <span>
                                         {!lobby || slots.length < 2
-                                            ? 'Add a Bot or Invite a Friend to Start'
+                                            ? 'Add Bot or Friend to Start'
                                             : `Start Match (${slots.length}P)`}
                                     </span>
                                 </button>
@@ -1198,38 +1237,60 @@ export default function LobbyView({
                 </div>
             )}
 
-            {activeModal === 'settings' && (
+            {activeModal === 'character' && (
                 <div className="modal-backdrop" onClick={() => setActiveModal(null)}>
                     <div className="modal-card parchment-modal hub-modal-lg" onClick={(e) => e.stopPropagation()}>
                         <div className="spread">
                             <div className="modal-title-row">
-                                <GearIcon size={20} />
-                                <h3>Settings &amp; Account</h3>
+                                <UsersIcon size={20} />
+                                <h3>Choose Your Character</h3>
                             </div>
                             <button type="button" className="wood-btn sm" onClick={() => setActiveModal(null)}>Close</button>
                         </div>
-
-                        <div className="form-stack">
-                            <span className="field-label">Appearance</span>
-                            <div className="theme-segmented" role="radiogroup" aria-label="Color theme">
-                                {[
-                                    { id: 'system', label: 'System' },
-                                    { id: 'light', label: 'Light', icon: <SunIcon size={14} /> },
-                                    { id: 'dark', label: 'Dark', icon: <MoonIcon size={14} /> }
-                                ].map((opt) => (
+                        <p className="muted-ink" style={{ margin: 0 }}>
+                            Each player in a party gets their own unique character.
+                        </p>
+                        <div className="character-grid">
+                            {CHARACTERS.map((c) => {
+                                const mySlotIdx = Math.max(0, slots.findIndex((s) => s.userId === user.id));
+                                const myCurrentAvatar = slots[mySlotIdx]?.avatarId || selectedAvatar;
+                                const isSelected = myCurrentAvatar === c.id;
+                                const takenBy = slots.find((s) => !s.isBot && s.userId !== user.id && s.avatarId === c.id);
+                                return (
                                     <button
-                                        key={opt.id}
+                                        key={c.id}
                                         type="button"
-                                        role="radio"
-                                        aria-checked={themeMode === opt.id}
-                                        className={`theme-seg-btn ${themeMode === opt.id ? 'active' : ''}`}
-                                        onClick={() => setThemeMode(opt.id)}
+                                        className={`character-card ${isSelected ? 'selected' : ''} ${takenBy ? 'taken' : ''}`}
+                                        disabled={Boolean(takenBy)}
+                                        onClick={() => handleSelectCharacter(c.id)}
                                     >
-                                        {opt.icon}
-                                        <span>{opt.label}</span>
+                                        <SettlerAvatar
+                                            avatarId={c.id}
+                                            seatIndex={mySlotIdx}
+                                            isLeader={isHost && isSelected}
+                                            size={88}
+                                        />
+                                        <strong className="character-name">{c.name}</strong>
+                                        <span className="character-role">{c.title}</span>
+                                        {isSelected && <span className="character-pill selected">Selected</span>}
+                                        {takenBy && <span className="character-pill taken">Taken by {takenBy.name}</span>}
                                     </button>
-                                ))}
+                                );
+                            })}
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {activeModal === 'account' && (
+                <div className="modal-backdrop" onClick={() => setActiveModal(null)}>
+                    <div className="modal-card parchment-modal hub-modal-lg" onClick={(e) => e.stopPropagation()}>
+                        <div className="spread">
+                            <div className="modal-title-row">
+                                <KeyIcon size={20} />
+                                <h3>Account</h3>
                             </div>
+                            <button type="button" className="wood-btn sm" onClick={() => setActiveModal(null)}>Close</button>
                         </div>
 
                         <div className="lobby-account-grid">
