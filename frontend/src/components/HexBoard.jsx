@@ -619,19 +619,19 @@ export default function HexBoard({
 
                             {h.numberToken > 0 && (
                                 <g transform={`translate(${h.centerX}, ${h.centerY})`} filter="url(#pieceShadow)">
-                                    <circle r="21" fill="url(#chitGrad)" stroke={isRolled ? '#d97706' : '#1e1b18'} strokeWidth={isRolled ? 3 : 2.3} />
-                                    <circle r="17.5" fill="none" stroke={isHot ? 'rgba(200,30,30,0.4)' : 'rgba(30,27,24,0.22)'} strokeWidth="1" />
+                                    <circle r="21" fill="#141c24" stroke={isRolled ? '#fde047' : isHot ? '#f59e0b' : '#cbd5e1'} strokeWidth={isRolled ? 3 : isHot ? 2.5 : 2} />
+                                    <circle r="17.5" fill="none" stroke={isHot ? 'rgba(245,158,11,0.4)' : 'rgba(203,213,225,0.2)'} strokeWidth="1" />
                                     <text
                                         y="4"
                                         textAnchor="middle"
                                         fontSize={isHot ? '18' : '16.5'}
                                         fontWeight="800"
                                         fontFamily="Plus Jakarta Sans, system-ui, sans-serif"
-                                        fill={isHot ? '#c81e1e' : '#0f172a'}
+                                        fill="#ffffff"
                                     >
                                         {h.numberToken}
                                     </text>
-                                    <text y="13.5" textAnchor="middle" fontSize="9.5" letterSpacing="1" fill={isHot ? '#c81e1e' : '#1e293b'}>
+                                    <text y="13.5" textAnchor="middle" fontSize="9.5" letterSpacing="1" fill={isHot ? '#fde047' : '#e2e8f0'}>
                                         {'•'.repeat(pips)}
                                     </text>
                                 </g>

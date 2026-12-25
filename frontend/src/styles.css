@@ -1,4 +1,5 @@
 :root {
+    color-scheme: dark;
     /* Sunlit Cartographer's Table palette */
     --ocean-top: #144a63;
     --ocean-mid: #0b2d42;
@@ -1032,10 +1033,24 @@ button:disabled {
     cursor: grabbing;
 }
 
+@media (prefers-color-scheme: dark) {
+    :root {
+        color-scheme: dark;
+        --ocean-top: #144a63;
+        --ocean-mid: #0b2d42;
+        --ocean-deep: #061826;
+        --hud-bg: #141c24;
+        --ivory: #fbf7ef;
+        --ink: #1c1917;
+    }
+}
+
 .board-svg {
     width: 100%;
     height: 100%;
     touch-action: none;
+    forced-color-adjust: none;
+    color-scheme: dark;
 }
 
 .phase-ribbon {
