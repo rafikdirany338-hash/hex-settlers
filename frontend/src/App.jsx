@@ -341,11 +341,11 @@ export default function App() {
         <div className="app-shell">
             {!game && (
                 <header className="lobby-topbar">
-                    <div className="row" style={{ gap: '0.6rem', flexWrap: 'nowrap' }}>
+                    <div className="lobby-topbar-brand">
                         <CrestLogo size={32} />
                         <span className="brand-wordmark sm">HexSettlers</span>
                     </div>
-                    <div className="row" style={{ gap: '0.55rem', flexWrap: 'nowrap' }}>
+                    <div className="lobby-topbar-right">
                         <span className="topbar-user">{user.username}</span>
                         <button
                             type="button"
