@@ -43,14 +43,16 @@ public class GameManager(
     IPiiCryptoService crypto,
     ILogger<GameManager> logger)
 {
-    public ConcurrentDictionary<int, HashSet<string>> OnlineUsers { get; } = new();
+    public ConcurrentDictionary<int, ConcurrentDictionary<string, (string SecurityStamp, Action Abort)>> OnlineUsers { get; } = new();
     public ConcurrentDictionary<string, LobbyRoom> Lobbies { get; } = new();
     public ConcurrentDictionary<string, GameSession> Games { get; } = new();
     public ConcurrentDictionary<int, string> UserActiveGame { get; } = new();
 
     private const int TurnTimeoutSeconds = 75;
+    private const int MaxLobbyNameLength = 40;
     private readonly ConcurrentDictionary<string, List<LobbySlot>> _finishedRosters = new();
     private readonly ConcurrentDictionary<string, string> _rematchLobbies = new();
+    private readonly ConcurrentDictionary<(int UserId, string Bucket), Queue<DateTime>> _userRateLimits = new();
 
     private readonly object _queueLock = new();
     private readonly Dictionary<int, List<(int UserId, string Username)>> _queues = new()
@@ -60,25 +62,100 @@ public class GameManager(
         [4] = []
     };
 
-    public void TrackConnection(int userId, string connId)
+    public void TrackConnection(int userId, string connId, string securityStamp, Action abort)
     {
-        var set = OnlineUsers.GetOrAdd(userId, _ => []);
-        lock (set) set.Add(connId);
+        var map = OnlineUsers.GetOrAdd(userId, _ => new ConcurrentDictionary<string, (string, Action)>());
+        map[connId] = (securityStamp, abort);
     }
 
     public void RemoveConnection(int userId, string connId)
     {
-        if (OnlineUsers.TryGetValue(userId, out var set))
+        if (OnlineUsers.TryGetValue(userId, out var map))
         {
-            lock (set)
-            {
-                set.Remove(connId);
-                if (set.Count == 0) OnlineUsers.TryRemove(userId, out _);
-            }
+            map.TryRemove(connId, out _);
+            if (map.IsEmpty)
+                OnlineUsers.TryRemove(userId, out _);
         }
     }
 
-    public bool IsOnline(int userId) => OnlineUsers.ContainsKey(userId);
+    public void RevokeStaleSessions(int userId, string activeSecurityStamp)
+    {
+        if (!OnlineUsers.TryGetValue(userId, out var map))
+            return;
+
+        foreach (var kv in map)
+        {
+            if (!string.Equals(kv.Value.SecurityStamp, activeSecurityStamp, StringComparison.Ordinal))
+            {
+                if (map.TryRemove(kv.Key, out var removed))
+                {
+                    try { removed.Abort(); } catch { /* ignore closed connection */ }
+                }
+            }
+        }
+
+        if (map.IsEmpty)
+            OnlineUsers.TryRemove(userId, out _);
+    }
+
+    public bool CheckUserRateLimit(int userId, string bucket, int limit, TimeSpan window)
+    {
+        var now = DateTime.UtcNow;
+        var cutoff = now - window;
+        var key = (userId, bucket);
+
+        if (_userRateLimits.Count > 5_000)
+        {
+            foreach (var kv in _userRateLimits)
+            {
+                lock (kv.Value)
+                {
+                    while (kv.Value.Count > 0 && kv.Value.Peek() <= cutoff)
+                        kv.Value.Dequeue();
+                    if (kv.Value.Count == 0)
+                        _userRateLimits.TryRemove(kv.Key, out _);
+                }
+            }
+        }
+
+        var queue = _userRateLimits.GetOrAdd(key, _ => new Queue<DateTime>());
+        lock (queue)
+        {
+            while (queue.Count > 0 && queue.Peek() <= cutoff)
+                queue.Dequeue();
+            if (queue.Count >= limit)
+                return false;
+            queue.Enqueue(now);
+            return true;
+        }
+    }
+
+    public bool IsOnline(int userId) =>
+        OnlineUsers.TryGetValue(userId, out var map) && !map.IsEmpty;
+
+    public bool IsUserInLobby(string lobbyId, int userId, out LobbyRoom? snapshot)
+    {
+        snapshot = null;
+        if (!Lobbies.TryGetValue(lobbyId, out var room))
+            return false;
+        lock (room)
+        {
+            if (!room.Slots.Any(s => s.UserId == userId))
+                return false;
+            snapshot = CloneLobby(room);
+            return true;
+        }
+    }
+
+    private static string SanitizeLobbyName(string? rawName, string fallback)
+    {
+        if (string.IsNullOrWhiteSpace(rawName))
+            return fallback;
+        var cleaned = new string(rawName.Where(c => !char.IsControl(c)).ToArray()).Trim();
+        if (cleaned.Length == 0)
+            return fallback;
+        return cleaned.Length > MaxLobbyNameLength ? cleaned[..MaxLobbyNameLength].TrimEnd() : cleaned;
+    }
 
     public async Task NotifyUserAsync(int userId, string method, object? payload)
     {
@@ -166,7 +243,7 @@ public class GameManager(
             HostUserId = hostId,
             MaxPlayers = maxPlayers,
             IsPrivate = isPrivate,
-            Name = string.IsNullOrWhiteSpace(name) ? $"{hostName}'s Table" : name.Trim(),
+            Name = SanitizeLobbyName(name, $"{hostName}'s Table"),
             Slots = [new LobbySlot { UserId = hostId, Name = hostName }]
         };
         Lobbies[room.LobbyId] = room;
@@ -500,6 +577,9 @@ public class GameManager(
 
         if (!_finishedRosters.TryGetValue(gameId, out var roster))
             return (false, "Match roster is no longer available. Please create a new table.", false, null, []);
+
+        if (!roster.Any(s => !s.IsBot && s.UserId == userId))
+            return (false, "You were not a participant in that match.", false, null, []);
 
         var humans = roster.Where(s => !s.IsBot && s.UserId != null).ToList();
         var bots = roster.Where(s => s.IsBot).ToList();

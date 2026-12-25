@@ -50,7 +50,11 @@ export async function apiFetch(path, options = {}) {
     const url = /^https?:\/\//i.test(path)
         ? path
         : `${API_BASE}${path.startsWith('/') ? path : `/${path}`}`;
-    const headers = { 'Content-Type': 'application/json', ...(options.headers || {}) };
+    const headers = {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'fetch',
+        ...(options.headers || {})
+    };
 
     const hasAuthHeader = Object.keys(headers).some((k) => k.toLowerCase() === 'authorization');
     const token = getAuthToken();

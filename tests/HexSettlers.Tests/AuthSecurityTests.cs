@@ -274,4 +274,93 @@ public class AuthSecurityTests
         Assert.True(result.Ok);
         Assert.Single(state.ActiveTrades);
     }
+
+    [Fact]
+    public async Task SecurityStampCache_CachesAndInvalidatesImmediately()
+    {
+        await using var conn = new SqliteConnection("Data Source=:memory:");
+        await conn.OpenAsync();
+        var opts = new DbContextOptionsBuilder<AppDbContext>().UseSqlite(conn).Options;
+        var crypto = CreateCrypto();
+        await using var db = new AppDbContext(opts);
+        await db.Database.EnsureCreatedAsync();
+
+        var user = new User
+        {
+            Email = crypto.Encrypt("stamp@example.com"),
+            EmailHash = crypto.ComputeEmailHash("stamp@example.com"),
+            Username = crypto.Encrypt("StampUser"),
+            UsernameHash = crypto.ComputeUsernameHash("StampUser"),
+            PasswordHash = BCrypt.Net.BCrypt.HashPassword("StrongPass1!", 4),
+            SecurityStamp = "stamp-v1"
+        };
+        db.Users.Add(user);
+        await db.SaveChangesAsync();
+
+        var cache = new SecurityStampCache();
+        Assert.Equal("stamp-v1", await cache.GetCurrentStampAsync(user.Id, db));
+
+        // Update DB directly — cache still returns v1 until invalidated or set
+        user.SecurityStamp = "stamp-v2";
+        await db.SaveChangesAsync();
+        Assert.Equal("stamp-v1", await cache.GetCurrentStampAsync(user.Id, db));
+
+        cache.Invalidate(user.Id);
+        Assert.Equal("stamp-v2", await cache.GetCurrentStampAsync(user.Id, db));
+    }
+
+    [Fact]
+    public void GameManager_CreateLobby_CapsLengthAndStripsControlChars()
+    {
+        var gm = new GameManager(null!, null!, CreateCrypto(), NullLogger<GameManager>.Instance);
+        var rawName = "My\u0007\nLobby " + new string('A', 100);
+        var (ok, err, room, _, _) = gm.CreateLobby(101, "HostUser", 4, false, rawName);
+
+        Assert.True(ok, err);
+        Assert.NotNull(room);
+        Assert.True(room!.Name.Length <= 40);
+        Assert.DoesNotContain('\n', room.Name);
+        Assert.DoesNotContain('\u0007', room.Name);
+    }
+
+    [Fact]
+    public void GameManager_CheckUserRateLimit_EnforcesWindowCap()
+    {
+        var gm = new GameManager(null!, null!, CreateCrypto(), NullLogger<GameManager>.Instance);
+        Assert.True(gm.CheckUserRateLimit(7, "chat", 2, TimeSpan.FromSeconds(30)));
+        Assert.True(gm.CheckUserRateLimit(7, "chat", 2, TimeSpan.FromSeconds(30)));
+        Assert.False(gm.CheckUserRateLimit(7, "chat", 2, TimeSpan.FromSeconds(30)));
+        // Separate user/bucket is unaffected
+        Assert.True(gm.CheckUserRateLimit(8, "chat", 2, TimeSpan.FromSeconds(30)));
+        Assert.True(gm.CheckUserRateLimit(7, "invite", 2, TimeSpan.FromSeconds(30)));
+    }
+
+    [Fact]
+    public void GameManager_RevokeStaleSessions_AbortsOnlyMismatchedStamps()
+    {
+        var gm = new GameManager(null!, null!, CreateCrypto(), NullLogger<GameManager>.Instance);
+        bool oldAborted = false;
+        bool freshAborted = false;
+
+        gm.TrackConnection(42, "conn-old", "old-stamp", () => oldAborted = true);
+        gm.TrackConnection(42, "conn-fresh", "new-stamp", () => freshAborted = true);
+
+        gm.RevokeStaleSessions(42, "new-stamp");
+
+        Assert.True(oldAborted);
+        Assert.False(freshAborted);
+        Assert.True(gm.IsOnline(42));
+    }
+
+    [Fact]
+    public void GameManager_IsUserInLobby_ChecksActualMembership()
+    {
+        var gm = new GameManager(null!, null!, CreateCrypto(), NullLogger<GameManager>.Instance);
+        var (ok, _, room, _, _) = gm.CreateLobby(10, "Alice", 4, true, "Private Table");
+        Assert.True(ok);
+        Assert.NotNull(room);
+
+        Assert.True(gm.IsUserInLobby(room!.LobbyId, 10, out _));
+        Assert.False(gm.IsUserInLobby(room.LobbyId, 99, out _));
+    }
 }

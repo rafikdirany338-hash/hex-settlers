@@ -4,6 +4,7 @@ using HexSettlers.Api.Game;
 using HexSettlers.Api.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
+using Microsoft.EntityFrameworkCore;
 
 namespace HexSettlers.Api.Hubs;
 
@@ -13,24 +14,44 @@ public class GameHub(GameManager gm, IServiceScopeFactory scopeFactory) : Hub
     private int CurrentUserId => int.Parse(Context.User!.FindFirstValue(ClaimTypes.NameIdentifier)!);
     private string CurrentUsername => Context.User!.FindFirstValue(ClaimTypes.Name)!;
 
+    private async Task NotifyFriendsPresenceAsync(int userId, bool online)
+    {
+        List<int> friendIds;
+        using (var scope = scopeFactory.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            friendIds = await db.Friendships
+                .Where(f => f.Status == FriendshipStatus.Accepted && (f.RequesterId == userId || f.AddresseeId == userId))
+                .Select(f => f.RequesterId == userId ? f.AddresseeId : f.RequesterId)
+                .ToListAsync();
+        }
+
+        foreach (var fid in friendIds)
+        {
+            if (gm.IsOnline(fid))
+                await gm.NotifyUserAsync(fid, "PresenceChanged", new { userId, online });
+        }
+    }
+
     public override async Task OnConnectedAsync()
     {
+        var tokenStamp = Context.User?.FindFirstValue("sst") ?? "";
         using (var scope = scopeFactory.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             var user = await db.Users.FindAsync(CurrentUserId);
-            var tokenStamp = Context.User?.FindFirstValue("sst");
             if (user == null ||
-                (!string.IsNullOrEmpty(tokenStamp) && !string.Equals(tokenStamp, user.SecurityStamp, StringComparison.Ordinal)))
+                string.IsNullOrEmpty(tokenStamp) ||
+                !string.Equals(tokenStamp, user.SecurityStamp, StringComparison.Ordinal))
             {
                 Context.Abort();
                 return;
             }
         }
 
-        gm.TrackConnection(CurrentUserId, Context.ConnectionId);
+        gm.TrackConnection(CurrentUserId, Context.ConnectionId, tokenStamp, () => Context.Abort());
         await base.OnConnectedAsync();
-        await Clients.Others.SendAsync("PresenceChanged", new { userId = CurrentUserId, online = true });
+        await NotifyFriendsPresenceAsync(CurrentUserId, true);
         if (gm.UserActiveGame.TryGetValue(CurrentUserId, out var gId))
         {
             var view = gm.GetViewForUser(gId, CurrentUserId);
@@ -53,12 +74,17 @@ public class GameHub(GameManager gm, IServiceScopeFactory scopeFactory) : Hub
         gm.RemoveConnection(CurrentUserId, Context.ConnectionId);
         gm.LeaveMatchmaking(CurrentUserId);
         if (!gm.IsOnline(CurrentUserId))
-            await Clients.Others.SendAsync("PresenceChanged", new { userId = CurrentUserId, online = false });
+            await NotifyFriendsPresenceAsync(CurrentUserId, false);
         await base.OnDisconnectedAsync(exception);
     }
 
     public async Task CreateLobby(int maxPlayers, bool isPrivate, string? name)
     {
+        if (!gm.CheckUserRateLimit(CurrentUserId, "lobby", 10, TimeSpan.FromSeconds(60)))
+        {
+            await Clients.Caller.SendAsync("Error", "Too many lobby actions. Please wait a moment.");
+            return;
+        }
         var (ok, err, room, leftLobbyId, oldRoom) = gm.CreateLobby(CurrentUserId, CurrentUsername, maxPlayers, isPrivate, name);
         if (!ok || room == null) { await Clients.Caller.SendAsync("Error", err); return; }
         if (leftLobbyId != null)
@@ -74,6 +100,11 @@ public class GameHub(GameManager gm, IServiceScopeFactory scopeFactory) : Hub
 
     public async Task JoinLobby(string lobbyId)
     {
+        if (!gm.CheckUserRateLimit(CurrentUserId, "lobby", 10, TimeSpan.FromSeconds(60)))
+        {
+            await Clients.Caller.SendAsync("Error", "Too many lobby actions. Please wait a moment.");
+            return;
+        }
         var (ok, err, room, leftLobbyId, oldRoom) = gm.JoinLobby(lobbyId, CurrentUserId, CurrentUsername);
         if (!ok || room == null) { await Clients.Caller.SendAsync("Error", err); return; }
         if (leftLobbyId != null)
@@ -122,7 +153,34 @@ public class GameHub(GameManager gm, IServiceScopeFactory scopeFactory) : Hub
 
     public async Task InviteFriend(string lobbyId, int friendUserId)
     {
-        if (!gm.Lobbies.TryGetValue(lobbyId, out var room)) return;
+        if (!gm.CheckUserRateLimit(CurrentUserId, "invite", 6, TimeSpan.FromSeconds(60)))
+        {
+            await Clients.Caller.SendAsync("Error", "Slow down — too many invites sent.");
+            return;
+        }
+        if (friendUserId == CurrentUserId)
+            return;
+        if (!gm.IsUserInLobby(lobbyId, CurrentUserId, out var room) || room == null)
+        {
+            await Clients.Caller.SendAsync("Error", "You can only invite friends to your current table.");
+            return;
+        }
+
+        bool isFriend;
+        using (var scope = scopeFactory.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            isFriend = await db.Friendships.AnyAsync(f =>
+                f.Status == FriendshipStatus.Accepted &&
+                ((f.RequesterId == CurrentUserId && f.AddresseeId == friendUserId) ||
+                 (f.RequesterId == friendUserId && f.AddresseeId == CurrentUserId)));
+        }
+        if (!isFriend)
+        {
+            await Clients.Caller.SendAsync("Error", "You can only invite accepted friends.");
+            return;
+        }
+
         await gm.NotifyUserAsync(friendUserId, "GameInvite", new
         {
             lobbyId = room.LobbyId,
@@ -163,6 +221,11 @@ public class GameHub(GameManager gm, IServiceScopeFactory scopeFactory) : Hub
     public async Task SendChat(string gameId, string message)
     {
         if (string.IsNullOrWhiteSpace(message) || message.Length > 300) return;
+        if (!gm.CheckUserRateLimit(CurrentUserId, "chat", 5, TimeSpan.FromSeconds(5)))
+        {
+            await Clients.Caller.SendAsync("Error", "You are sending messages too quickly.");
+            return;
+        }
         if (!gm.Games.TryGetValue(gameId, out var session)) return;
         List<int> recipients;
         lock (session.SyncRoot)

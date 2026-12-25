@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Security.Cryptography;
@@ -69,6 +70,7 @@ builder.Services.AddDbContext<AppDbContext>(o =>
 
 builder.Services.AddHttpClient();
 builder.Services.AddSingleton<IPiiCryptoService, PiiCryptoService>();
+builder.Services.AddSingleton<SecurityStampCache>();
 builder.Services.AddScoped<IEmailService, EmailService>();
 builder.Services.AddSingleton<GameManager>();
 
@@ -157,6 +159,16 @@ builder.Services.AddRateLimiter(o =>
                 QueueLimit = 0,
                 AutoReplenishment = true
             }));
+    o.AddPolicy("friend-request", httpCtx =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            partitionKey: httpCtx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            factory: _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 15,
+                Window = TimeSpan.FromMinutes(10),
+                QueueLimit = 0,
+                AutoReplenishment = true
+            }));
 });
 
 // --- DUAL BEARER + COOKIE JWT AUTH (supports mobile browsers that block 3rd-party cookies) ---
@@ -197,6 +209,24 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
                     ctx.Token = accessToken;
                 }
                 return Task.CompletedTask;
+            },
+            OnTokenValidated = async ctx =>
+            {
+                var idClaim = ctx.Principal?.FindFirstValue(ClaimTypes.NameIdentifier);
+                var tokenStamp = ctx.Principal?.FindFirstValue("sst");
+                if (!int.TryParse(idClaim, out var userId) || string.IsNullOrEmpty(tokenStamp))
+                {
+                    ctx.Fail("Session token is invalid.");
+                    return;
+                }
+
+                var stampCache = ctx.HttpContext.RequestServices.GetRequiredService<SecurityStampCache>();
+                var db = ctx.HttpContext.RequestServices.GetRequiredService<AppDbContext>();
+                var currentStamp = await stampCache.GetCurrentStampAsync(userId, db, ctx.HttpContext.RequestAborted);
+                if (currentStamp == null || !string.Equals(tokenStamp, currentStamp, StringComparison.Ordinal))
+                {
+                    ctx.Fail("Session revoked or expired.");
+                }
             }
         };
     });
@@ -230,6 +260,19 @@ app.Logger.LogInformation("CORS policy '{Policy}' configured for {Count} origin(
 
 app.UseForwardedHeaders();
 
+// Standard HTTP security headers
+app.Use(async (ctx, next) =>
+{
+    var headers = ctx.Response.Headers;
+    headers["X-Content-Type-Options"] = "nosniff";
+    headers["X-Frame-Options"] = "DENY";
+    headers["Referrer-Policy"] = "strict-origin-when-cross-origin";
+    headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()";
+    if (!app.Environment.IsDevelopment() && ctx.Request.IsHttps)
+        headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains";
+    await next();
+});
+
 // Ensure unhandled 500 exceptions never drop CORS headers on cross-origin fetches
 app.UseExceptionHandler(errApp =>
 {
@@ -252,22 +295,82 @@ app.UseExceptionHandler(errApp =>
 
 app.UseRouting();
 app.UseCors(CorsPolicyName);
+
+// CSRF defense for cookie-authenticated state-changing API requests (Bearer requests are exempt)
+app.Use(async (ctx, next) =>
+{
+    var method = ctx.Request.Method;
+    bool isMutation = HttpMethods.IsPost(method) || HttpMethods.IsPut(method) ||
+                      HttpMethods.IsPatch(method) || HttpMethods.IsDelete(method);
+    if (isMutation && ctx.Request.Path.StartsWithSegments("/api"))
+    {
+        var authHeader = ctx.Request.Headers.Authorization.ToString();
+        bool hasBearer = authHeader.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase);
+        bool hasCookie = ctx.Request.Cookies.ContainsKey(AuthCookieName);
+        if (hasCookie && !hasBearer)
+        {
+            bool hasCustomHeader = ctx.Request.Headers.ContainsKey("X-Requested-With");
+            bool isJson = (ctx.Request.ContentType ?? "").StartsWith("application/json", StringComparison.OrdinalIgnoreCase);
+            if (!hasCustomHeader && !isJson)
+            {
+                ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
+                await ctx.Response.WriteAsJsonAsync(new { error = "Cross-site request blocked." });
+                return;
+            }
+        }
+    }
+    await next();
+});
+
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 
+var failedLoginTracker = new ConcurrentDictionary<string, Queue<DateTime>>();
+bool IsLoginLockedOut(string key)
+{
+    var cutoff = DateTime.UtcNow.AddMinutes(-15);
+    if (!failedLoginTracker.TryGetValue(key, out var q)) return false;
+    lock (q)
+    {
+        while (q.Count > 0 && q.Peek() <= cutoff) q.Dequeue();
+        return q.Count >= 15;
+    }
+}
+void RecordFailedLogin(string key)
+{
+    var now = DateTime.UtcNow;
+    var cutoff = now.AddMinutes(-15);
+    if (failedLoginTracker.Count > 5_000)
+    {
+        foreach (var kv in failedLoginTracker)
+        {
+            lock (kv.Value)
+            {
+                while (kv.Value.Count > 0 && kv.Value.Peek() <= cutoff) kv.Value.Dequeue();
+                if (kv.Value.Count == 0) failedLoginTracker.TryRemove(kv.Key, out _);
+            }
+        }
+    }
+    var q = failedLoginTracker.GetOrAdd(key, _ => new Queue<DateTime>());
+    lock (q)
+    {
+        while (q.Count > 0 && q.Peek() <= cutoff) q.Dequeue();
+        q.Enqueue(now);
+    }
+}
+void ClearFailedLogins(string key) => failedLoginTracker.TryRemove(key, out _);
+
 string CreateJwt(User user, IPiiCryptoService crypto)
 {
     var username = crypto.Decrypt(user.Username);
-    var email = crypto.Decrypt(user.Email);
     var claims = new[]
     {
         new Claim(ClaimTypes.NameIdentifier, user.Id.ToString()),
         new Claim(ClaimTypes.Name, username),
-        new Claim(ClaimTypes.Email, email),
         new Claim("sst", user.SecurityStamp ?? "")
     };
-    var hours = builder.Configuration.GetValue<int>("Jwt:ExpiryHours", 168);
+    var hours = builder.Configuration.GetValue<int>("Jwt:ExpiryHours", 72);
     var token = new JwtSecurityToken(
         issuer: builder.Configuration["Jwt:Issuer"],
         audience: builder.Configuration["Jwt:Audience"],
@@ -543,12 +646,26 @@ app.MapPost("/api/auth/login", async (LoginReq req, HttpContext httpCtx, AppDbCo
 
     var emailHash = crypto.ComputeEmailHash(identifier);
     var usernameHash = crypto.ComputeUsernameHash(identifier);
+    if (IsLoginLockedOut(emailHash) || IsLoginLockedOut(usernameHash))
+        return Results.Json(
+            new { error = "Too many failed login attempts for this account. Please wait 15 minutes or reset your password." },
+            statusCode: StatusCodes.Status429TooManyRequests);
+
     var user = await db.Users.FirstOrDefaultAsync(u =>
         u.EmailHash == emailHash || u.UsernameHash == usernameHash);
     if (user == null || !BCrypt.Net.BCrypt.Verify(req.Password, user.PasswordHash))
+    {
+        RecordFailedLogin(emailHash);
+        RecordFailedLogin(usernameHash);
         return Results.Json(
             new { error = "Invalid username, email, or password." },
             statusCode: StatusCodes.Status401Unauthorized);
+    }
+
+    ClearFailedLogins(emailHash);
+    ClearFailedLogins(usernameHash);
+    ClearFailedLogins(user.EmailHash);
+    ClearFailedLogins(user.UsernameHash);
 
     var token = CreateJwt(user, crypto);
     SetAuthCookie(httpCtx, token);
@@ -639,7 +756,7 @@ app.MapPost("/api/auth/forgot-password", async (ForgotPasswordReq req, AppDbCont
     return Results.Ok(new { message = genericMessage + devSuffix });
 }).RequireRateLimiting("auth-otp");
 
-app.MapPost("/api/auth/reset-password", async (ResetPasswordReq req, HttpContext httpCtx, AppDbContext db, IPiiCryptoService crypto) =>
+app.MapPost("/api/auth/reset-password", async (ResetPasswordReq req, HttpContext httpCtx, AppDbContext db, IPiiCryptoService crypto, SecurityStampCache stampCache, GameManager gm) =>
 {
     var identifier = (req.Identifier ?? "").Trim().ToLowerInvariant();
     var code = (req.Code ?? "").Trim();
@@ -684,6 +801,11 @@ app.MapPost("/api/auth/reset-password", async (ResetPasswordReq req, HttpContext
     user.SecurityStamp = Guid.NewGuid().ToString("N");
     db.PasswordResetRequests.Remove(resetReq);
     await db.SaveChangesAsync();
+
+    stampCache.Set(user.Id, user.SecurityStamp);
+    gm.RevokeStaleSessions(user.Id, user.SecurityStamp);
+    ClearFailedLogins(user.EmailHash);
+    ClearFailedLogins(user.UsernameHash);
 
     var token = CreateJwt(user, crypto);
     SetAuthCookie(httpCtx, token);
@@ -866,7 +988,9 @@ app.MapPost("/api/auth/change-password/confirm", async (
     ClaimsPrincipal cp,
     HttpContext httpCtx,
     AppDbContext db,
-    IPiiCryptoService crypto) =>
+    IPiiCryptoService crypto,
+    SecurityStampCache stampCache,
+    GameManager gm) =>
 {
     var code = (req.Code ?? "").Trim();
     var newPassword = req.NewPassword ?? "";
@@ -917,6 +1041,9 @@ app.MapPost("/api/auth/change-password/confirm", async (
     db.PasswordResetRequests.Remove(resetReq);
     await db.SaveChangesAsync();
 
+    stampCache.Set(user.Id, user.SecurityStamp);
+    gm.RevokeStaleSessions(user.Id, user.SecurityStamp);
+
     var token = CreateJwt(user, crypto);
     SetAuthCookie(httpCtx, token);
     return Results.Ok(new
@@ -954,6 +1081,8 @@ app.MapGet("/api/friends", async (ClaimsPrincipal cp, AppDbContext db, GameManag
 app.MapPost("/api/friends/request", async (FriendReq req, ClaimsPrincipal cp, AppDbContext db, GameManager gm, IPiiCryptoService crypto) =>
 {
     int myId = int.Parse(cp.FindFirstValue(ClaimTypes.NameIdentifier)!);
+    if (!gm.CheckUserRateLimit(myId, "friend-req", 10, TimeSpan.FromMinutes(10)))
+        return Results.Json(new { error = "Too many friend requests sent. Please wait a few minutes." }, statusCode: StatusCodes.Status429TooManyRequests);
     var targetStr = (req.Identifier ?? "").Trim().ToLowerInvariant();
     if (string.IsNullOrEmpty(targetStr)) return Results.BadRequest(new { error = "Enter a username or email." });
 
@@ -980,7 +1109,7 @@ app.MapPost("/api/friends/request", async (FriendReq req, ClaimsPrincipal cp, Ap
     }
     await gm.NotifyUserAsync(target.Id, "FriendsUpdated", new { });
     return Results.Ok(new { message = "Friend request sent." });
-}).RequireAuthorization();
+}).RequireAuthorization().RequireRateLimiting("friend-request");
 
 app.MapPost("/api/friends/{id:int}/accept", async (int id, ClaimsPrincipal cp, AppDbContext db, GameManager gm) =>
 {
@@ -1003,20 +1132,6 @@ app.MapDelete("/api/friends/{id:int}", async (int id, ClaimsPrincipal cp, AppDbC
     await db.SaveChangesAsync();
     await gm.NotifyUserAsync(other, "FriendsUpdated", new { });
     return Results.Ok();
-}).RequireAuthorization();
-
-app.MapGet("/api/matches", async (AppDbContext db, IPiiCryptoService crypto) =>
-{
-    var rows = await db.MatchRecords.OrderByDescending(m => m.FinishedAtUtc).Take(20).ToListAsync();
-    return rows.Select(m => new
-    {
-        m.Id,
-        m.GameId,
-        m.WinnerUserId,
-        WinnerName = crypto.Decrypt(m.WinnerName),
-        m.PlayerCount,
-        m.FinishedAtUtc
-    });
 }).RequireAuthorization();
 
 app.MapGet("/api/profile", async (ClaimsPrincipal cp, AppDbContext db, IPiiCryptoService crypto) =>
@@ -1066,23 +1181,6 @@ app.MapGet("/api/profile", async (ClaimsPrincipal cp, AppDbContext db, IPiiCrypt
             m.HadLargestArmy,
             m.FinishedAtUtc
         })
-    });
-}).RequireAuthorization();
-
-app.MapGet("/api/leaderboard", async (AppDbContext db, IPiiCryptoService crypto) =>
-{
-    var rows = await db.Users
-        .Where(u => u.GamesPlayed > 0)
-        .OrderByDescending(u => u.Wins)
-        .ThenBy(u => u.GamesPlayed)
-        .Take(15)
-        .ToListAsync();
-    return rows.Select(u => new
-    {
-        u.Id,
-        Username = crypto.Decrypt(u.Username),
-        u.Wins,
-        u.GamesPlayed
     });
 }).RequireAuthorization();
 
