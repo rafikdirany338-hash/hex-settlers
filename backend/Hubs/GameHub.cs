@@ -9,7 +9,7 @@ using Microsoft.EntityFrameworkCore;
 namespace HexSettlers.Api.Hubs;
 
 [Authorize]
-public class GameHub(GameManager gm, IServiceScopeFactory scopeFactory) : Hub
+public class GameHub(GameManager gm, IServiceScopeFactory scopeFactory, IPiiCryptoService crypto) : Hub
 {
     private int CurrentUserId => int.Parse(Context.User!.FindFirstValue(ClaimTypes.NameIdentifier)!);
     private string CurrentUsername => Context.User!.FindFirstValue(ClaimTypes.Name)!;
@@ -188,6 +188,123 @@ public class GameHub(GameManager gm, IServiceScopeFactory scopeFactory) : Hub
             lobbyName = room.Name,
             maxPlayers = room.MaxPlayers
         });
+    }
+
+    public async Task EnsurePartyAndInvite(int friendUserId)
+    {
+        if (!gm.CheckUserRateLimit(CurrentUserId, "invite", 6, TimeSpan.FromSeconds(60)))
+        {
+            await Clients.Caller.SendAsync("Error", "Slow down — too many invites sent.");
+            return;
+        }
+        if (friendUserId == CurrentUserId)
+            return;
+
+        string friendUsername;
+        using (var scope = scopeFactory.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            bool isFriend = await db.Friendships.AnyAsync(f =>
+                f.Status == FriendshipStatus.Accepted &&
+                ((f.RequesterId == CurrentUserId && f.AddresseeId == friendUserId) ||
+                 (f.RequesterId == friendUserId && f.AddresseeId == CurrentUserId)));
+            if (!isFriend)
+            {
+                await Clients.Caller.SendAsync("Error", "You can only invite accepted friends.");
+                return;
+            }
+
+            var friendUser = await db.Users.FindAsync(friendUserId);
+            if (friendUser == null)
+            {
+                await Clients.Caller.SendAsync("Error", "Friend not found.");
+                return;
+            }
+            friendUsername = crypto.Decrypt(friendUser.Username);
+        }
+
+        var (ok, err, room, created) = gm.EnsurePartyForUser(CurrentUserId, CurrentUsername);
+        if (!ok || room == null)
+        {
+            await Clients.Caller.SendAsync("Error", err ?? "Could not create party.");
+            return;
+        }
+
+        await Groups.AddToGroupAsync(Context.ConnectionId, $"lobby:{room.LobbyId}");
+
+        var (recOk, recErr, updatedRoom) = gm.RecordPendingInvite(room.LobbyId, friendUserId, friendUsername);
+        if (!recOk || updatedRoom == null)
+        {
+            await Clients.Caller.SendAsync("Error", recErr ?? "Could not invite friend.");
+            if (created)
+                await Clients.Caller.SendAsync("LobbyUpdated", room);
+            return;
+        }
+
+        await Clients.Group($"lobby:{updatedRoom.LobbyId}").SendAsync("LobbyUpdated", updatedRoom);
+        if (created)
+            await Clients.All.SendAsync("LobbiesUpdated", gm.GetPublicLobbies());
+
+        await gm.NotifyUserAsync(friendUserId, "GameInvite", new
+        {
+            lobbyId = updatedRoom.LobbyId,
+            fromUsername = CurrentUsername,
+            lobbyName = updatedRoom.Name,
+            maxPlayers = updatedRoom.MaxPlayers
+        });
+    }
+
+    public async Task CancelPartyInvite(string lobbyId, int targetUserId)
+    {
+        var (ok, room) = gm.CancelPendingInvite(lobbyId, CurrentUserId, targetUserId);
+        if (ok && room != null)
+            await Clients.Group($"lobby:{room.LobbyId}").SendAsync("LobbyUpdated", room);
+    }
+
+    public async Task EnsurePartyAndAddBot(BotDifficulty difficulty)
+    {
+        if (!gm.CheckUserRateLimit(CurrentUserId, "lobby", 10, TimeSpan.FromSeconds(60)))
+        {
+            await Clients.Caller.SendAsync("Error", "Too many lobby actions. Please wait a moment.");
+            return;
+        }
+
+        var (ok, err, room, _) = gm.EnsurePartyForUser(CurrentUserId, CurrentUsername);
+        if (!ok || room == null)
+        {
+            await Clients.Caller.SendAsync("Error", err ?? "Could not create party.");
+            return;
+        }
+
+        await Groups.AddToGroupAsync(Context.ConnectionId, $"lobby:{room.LobbyId}");
+        var (bOk, bErr, updated) = gm.AddBot(room.LobbyId, CurrentUserId, difficulty);
+        if (!bOk || updated == null)
+        {
+            await Clients.Caller.SendAsync("Error", bErr ?? "Could not add bot.");
+            return;
+        }
+
+        await Clients.Group($"lobby:{updated.LobbyId}").SendAsync("LobbyUpdated", updated);
+        await Clients.All.SendAsync("LobbiesUpdated", gm.GetPublicLobbies());
+    }
+
+    public async Task UpdateLobbySettings(string lobbyId, int maxPlayers, bool isPrivate, string? name)
+    {
+        if (!gm.CheckUserRateLimit(CurrentUserId, "lobby", 10, TimeSpan.FromSeconds(60)))
+        {
+            await Clients.Caller.SendAsync("Error", "Too many lobby actions. Please wait a moment.");
+            return;
+        }
+
+        var (ok, err, room) = gm.UpdateLobbySettings(lobbyId, CurrentUserId, maxPlayers, isPrivate, name);
+        if (!ok || room == null)
+        {
+            await Clients.Caller.SendAsync("Error", err ?? "Could not update table settings.");
+            return;
+        }
+
+        await Clients.Group($"lobby:{room.LobbyId}").SendAsync("LobbyUpdated", room);
+        await Clients.All.SendAsync("LobbiesUpdated", gm.GetPublicLobbies());
     }
 
     public async Task StartLobby(string lobbyId)

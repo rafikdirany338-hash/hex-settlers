@@ -363,4 +363,67 @@ public class AuthSecurityTests
         Assert.True(gm.IsUserInLobby(room!.LobbyId, 10, out _));
         Assert.False(gm.IsUserInLobby(room.LobbyId, 99, out _));
     }
+
+    [Fact]
+    public void GameManager_EnsurePartyForUser_CreatesPrivate4PAndReuses()
+    {
+        var gm = new GameManager(null!, null!, CreateCrypto(), NullLogger<GameManager>.Instance);
+        var (ok1, err1, party, created1) = gm.EnsurePartyForUser(21, "Captain");
+        Assert.True(ok1, err1);
+        Assert.True(created1);
+        Assert.NotNull(party);
+        Assert.True(party!.IsPrivate);
+        Assert.Equal(4, party.MaxPlayers);
+
+        var (ok2, _, reused, created2) = gm.EnsurePartyForUser(21, "Captain");
+        Assert.True(ok2);
+        Assert.False(created2);
+        Assert.Equal(party.LobbyId, reused!.LobbyId);
+    }
+
+    [Fact]
+    public void GameManager_PendingInvites_RecordCancelAndClearOnJoin()
+    {
+        var gm = new GameManager(null!, null!, CreateCrypto(), NullLogger<GameManager>.Instance);
+        var (_, _, party, _) = gm.EnsurePartyForUser(30, "Host");
+
+        var (recOk, _, recRoom) = gm.RecordPendingInvite(party!.LobbyId, 31, "Friend");
+        Assert.True(recOk);
+        Assert.Single(recRoom!.PendingInvites);
+
+        // Non-host cannot cancel invite
+        var (nonHostOk, _) = gm.CancelPendingInvite(party.LobbyId, 99, 31);
+        Assert.False(nonHostOk);
+
+        // Joining clears pending invite automatically
+        var (joinOk, _, joined, _, _) = gm.JoinLobby(party.LobbyId, 31, "Friend");
+        Assert.True(joinOk);
+        Assert.Empty(joined!.PendingInvites);
+        Assert.Equal(2, joined.Slots.Count);
+
+        // Host can cancel pending invite
+        gm.RecordPendingInvite(party.LobbyId, 32, "Friend2");
+        var (hostCancelOk, afterCancel) = gm.CancelPendingInvite(party.LobbyId, 30, 32);
+        Assert.True(hostCancelOk);
+        Assert.Empty(afterCancel!.PendingInvites);
+    }
+
+    [Fact]
+    public void GameManager_UpdateLobbySettings_EnforcesHostAndPlayerCountFloor()
+    {
+        var gm = new GameManager(null!, null!, CreateCrypto(), NullLogger<GameManager>.Instance);
+        var (_, _, party, _) = gm.EnsurePartyForUser(40, "Leader");
+        gm.JoinLobby(party!.LobbyId, 41, "Mate1");
+        gm.JoinLobby(party.LobbyId, 42, "Mate2");
+
+        var (badOk, _, _) = gm.UpdateLobbySettings(party.LobbyId, 41, 4, false, "Hijacked");
+        Assert.False(badOk);
+
+        // Cannot shrink below 3 seated players
+        var (ok, err, updated) = gm.UpdateLobbySettings(party.LobbyId, 40, 2, false, "Public Island");
+        Assert.True(ok, err);
+        Assert.False(updated!.IsPrivate);
+        Assert.Equal(3, updated.MaxPlayers);
+        Assert.Equal("Public Island", updated.Name);
+    }
 }

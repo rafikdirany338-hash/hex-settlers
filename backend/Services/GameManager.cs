@@ -15,6 +15,13 @@ public class LobbySlot
     public BotDifficulty BotDifficulty { get; set; } = BotDifficulty.Medium;
 }
 
+public class PendingInvite
+{
+    public int UserId { get; set; }
+    public string Username { get; set; } = "";
+    public DateTime InvitedAtUtc { get; set; } = DateTime.UtcNow;
+}
+
 public class LobbyRoom
 {
     public string LobbyId { get; set; } = Guid.NewGuid().ToString("N")[..8];
@@ -23,6 +30,7 @@ public class LobbyRoom
     public int MaxPlayers { get; set; } = 4;
     public bool IsPrivate { get; set; }
     public List<LobbySlot> Slots { get; set; } = [];
+    public List<PendingInvite> PendingInvites { get; set; } = [];
 }
 
 public class GameSession
@@ -162,21 +170,32 @@ public class GameManager(
         await hubContext.Clients.User(userId.ToString()).SendAsync(method, payload);
     }
 
-    private static LobbyRoom CloneLobby(LobbyRoom r) => new()
+    private static LobbyRoom CloneLobby(LobbyRoom r)
     {
-        LobbyId = r.LobbyId,
-        Name = r.Name,
-        HostUserId = r.HostUserId,
-        MaxPlayers = r.MaxPlayers,
-        IsPrivate = r.IsPrivate,
-        Slots = r.Slots.Select(s => new LobbySlot
+        var cutoff = DateTime.UtcNow.AddMinutes(-3);
+        r.PendingInvites.RemoveAll(p => p.InvitedAtUtc < cutoff);
+        return new()
         {
-            UserId = s.UserId,
-            Name = s.Name,
-            IsBot = s.IsBot,
-            BotDifficulty = s.BotDifficulty
-        }).ToList()
-    };
+            LobbyId = r.LobbyId,
+            Name = r.Name,
+            HostUserId = r.HostUserId,
+            MaxPlayers = r.MaxPlayers,
+            IsPrivate = r.IsPrivate,
+            Slots = r.Slots.Select(s => new LobbySlot
+            {
+                UserId = s.UserId,
+                Name = s.Name,
+                IsBot = s.IsBot,
+                BotDifficulty = s.BotDifficulty
+            }).ToList(),
+            PendingInvites = r.PendingInvites.Select(p => new PendingInvite
+            {
+                UserId = p.UserId,
+                Username = p.Username,
+                InvitedAtUtc = p.InvitedAtUtc
+            }).ToList()
+        };
+    }
 
     public bool HasActiveGame(int userId) =>
         UserActiveGame.TryGetValue(userId, out var gid) && Games.ContainsKey(gid);
@@ -272,10 +291,73 @@ public class GameManager(
 
         lock (room)
         {
+            room.PendingInvites.RemoveAll(p => p.UserId == userId);
             if (room.Slots.Any(s => s.UserId == userId)) return (true, null, CloneLobby(room), leftLobbyId, oldRoom);
             if (room.Slots.Count >= room.MaxPlayers) return (false, "Lobby is full.", null, leftLobbyId, oldRoom);
             room.Slots.Add(new LobbySlot { UserId = userId, Name = username });
             return (true, null, CloneLobby(room), leftLobbyId, oldRoom);
+        }
+    }
+
+    public (bool Ok, string? Error, LobbyRoom? Room, bool Created) EnsurePartyForUser(int userId, string username)
+    {
+        var existing = GetLobbyForUser(userId);
+        if (existing != null)
+            return (true, null, existing, false);
+
+        var (ok, err, created, _, _) = CreateLobby(userId, username, 4, isPrivate: true, $"{username}'s Party");
+        return (ok, err, created, ok && created != null);
+    }
+
+    public (bool Ok, string? Error, LobbyRoom? Room) RecordPendingInvite(string lobbyId, int targetUserId, string targetUsername)
+    {
+        if (!Lobbies.TryGetValue(lobbyId, out var room))
+            return (false, "Lobby not found.", null);
+        lock (room)
+        {
+            if (room.Slots.Any(s => s.UserId == targetUserId))
+                return (false, "That friend is already in your party.", CloneLobby(room));
+            if (room.Slots.Count >= room.MaxPlayers)
+                return (false, "Your party is already full.", CloneLobby(room));
+
+            room.PendingInvites.RemoveAll(p => p.UserId == targetUserId);
+            room.PendingInvites.Add(new PendingInvite
+            {
+                UserId = targetUserId,
+                Username = targetUsername,
+                InvitedAtUtc = DateTime.UtcNow
+            });
+            return (true, null, CloneLobby(room));
+        }
+    }
+
+    public (bool Ok, LobbyRoom? Room) CancelPendingInvite(string lobbyId, int requesterId, int targetUserId)
+    {
+        if (!Lobbies.TryGetValue(lobbyId, out var room))
+            return (false, null);
+        lock (room)
+        {
+            if (room.HostUserId != requesterId)
+                return (false, CloneLobby(room));
+            room.PendingInvites.RemoveAll(p => p.UserId == targetUserId);
+            return (true, CloneLobby(room));
+        }
+    }
+
+    public (bool Ok, string? Error, LobbyRoom? Room) UpdateLobbySettings(
+        string lobbyId, int requesterId, int maxPlayers, bool isPrivate, string? name)
+    {
+        if (!Lobbies.TryGetValue(lobbyId, out var room))
+            return (false, "Lobby not found.", null);
+        lock (room)
+        {
+            if (room.HostUserId != requesterId)
+                return (false, "Only the host can change table settings.", CloneLobby(room));
+            int minPlayers = Math.Max(2, room.Slots.Count);
+            room.MaxPlayers = Math.Clamp(maxPlayers, minPlayers, 4);
+            room.IsPrivate = isPrivate;
+            room.Name = SanitizeLobbyName(name, room.Name);
+            return (true, null, CloneLobby(room));
         }
     }
 

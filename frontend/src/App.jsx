@@ -339,43 +339,6 @@ export default function App() {
 
     return (
         <div className="app-shell">
-            {!game && (
-                <header className="lobby-topbar">
-                    <div className="lobby-topbar-brand">
-                        <CrestLogo size={32} />
-                        <span className="brand-wordmark sm">HexSettlers</span>
-                    </div>
-                    <div className="lobby-topbar-right">
-                        <span className="topbar-user">{user.username}</span>
-                        <button
-                            type="button"
-                            className="wood-btn sm icon-only-btn"
-                            onClick={toggleTheme}
-                            title={resolvedTheme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-                            aria-label={resolvedTheme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-                        >
-                            {resolvedTheme === 'dark' ? <SunIcon size={14} /> : <MoonIcon size={14} />}
-                        </button>
-                        <button type="button" className="wood-btn sm" onClick={logout}>
-                            <LogOutIcon size={14} />
-                            <span className="hide-xs">Log Out</span>
-                        </button>
-                    </div>
-                </header>
-            )}
-
-            {invite && !game && (
-                <div className="invite-banner">
-                    <span>
-                        <strong>{invite.fromUsername}</strong> invited you to <strong>{invite.lobbyName}</strong> ({invite.maxPlayers}P)
-                    </span>
-                    <div className="row" style={{ gap: '0.45rem' }}>
-                        <button type="button" className="btn-amber sm" onClick={() => { hub.invoke('JoinLobby', invite.lobbyId); setInvite(null); }}>Join Table</button>
-                        <button type="button" className="wood-btn sm" onClick={() => setInvite(null)}>Dismiss</button>
-                    </div>
-                </div>
-            )}
-
             {game ? (
                 game.phase === 'GameOver' && !inspectBoard ? (
                     <ScoreboardView
@@ -405,6 +368,15 @@ export default function App() {
                     friendsData={friendsData}
                     refreshFriends={refreshFriends}
                     onAccountUpdated={handleAccountUpdated}
+                    onLogout={logout}
+                    resolvedTheme={resolvedTheme}
+                    onToggleTheme={toggleTheme}
+                    invite={invite}
+                    onAcceptInvite={() => {
+                        if (invite) hub.invoke('JoinLobby', invite.lobbyId).catch(() => {});
+                        setInvite(null);
+                    }}
+                    onDismissInvite={() => setInvite(null)}
                 />
             )}
 

@@ -1,9 +1,13 @@
 import React, { useState, useEffect } from 'react';
 import { apiFetch } from '../api.js';
 import { getThemeMode, setThemeMode } from '../theme.js';
+import { isMuted, toggleMute } from '../sound.js';
+import SettlerAvatar from './SettlerAvatar.jsx';
 import {
+    CrestLogo,
     CrownIcon,
     PieceIcon,
+    ResourceIcon,
     CopyIcon,
     CheckIcon,
     UsersIcon,
@@ -15,13 +19,21 @@ import {
     PathIcon,
     SwordIcon,
     SunIcon,
-    MoonIcon
+    MoonIcon,
+    VolumeOnIcon,
+    VolumeOffIcon,
+    LogOutIcon,
+    GearIcon,
+    BookIcon,
+    UserPlusIcon,
+    DiceIcon,
+    ArrowLeftIcon
 } from './Icons.jsx';
 
 function botTierLabel(diff) {
-    if (diff === 'Easy') return 'Rookie';
-    if (diff === 'Medium') return 'Intermediate';
-    if (diff === 'Hard') return 'Expert';
+    if (diff === 'Easy' || diff === 0) return 'Rookie';
+    if (diff === 'Medium' || diff === 1) return 'Intermediate';
+    if (diff === 'Hard' || diff === 2) return 'Expert';
     return diff;
 }
 
@@ -52,18 +64,33 @@ function PasswordInput({ value, onChange, placeholder, autoComplete, required = 
 }
 
 export default function LobbyView({
-    user, hub, lobby, publicLobbies, queueStatus, friendsData, refreshFriends, onAccountUpdated
+    user,
+    hub,
+    lobby,
+    publicLobbies,
+    queueStatus,
+    friendsData,
+    refreshFriends,
+    onAccountUpdated,
+    onLogout,
+    resolvedTheme,
+    onToggleTheme,
+    invite,
+    onAcceptInvite,
+    onDismissInvite
 }) {
+    const [screen, setScreen] = useState('hub'); // 'hub' | 'play'
+    const [activeModal, setActiveModal] = useState(null); // null | 'profile' | 'friends' | 'tables' | 'rules' | 'settings' | 'addSlot'
+
     const [maxPlayers, setMaxPlayers] = useState(4);
     const [isPrivate, setIsPrivate] = useState(false);
     const [roomName, setRoomName] = useState('');
-    const [botDiff, setBotDiff] = useState('Medium');
+    const [joinCode, setJoinCode] = useState('');
     const [friendInput, setFriendInput] = useState('');
     const [friendMsg, setFriendMsg] = useState('');
-    const [mobileTab, setMobileTab] = useState('play'); // play | friends | profile | account
-    const [desktopTab, setDesktopTab] = useState('hall'); // hall | profile | account
     const [copiedCode, setCopiedCode] = useState(false);
     const [copiedLink, setCopiedLink] = useState(false);
+    const [muted, setMutedState] = useState(() => isMuted());
 
     // Career Profile & Match History
     const [profile, setProfile] = useState(null);
@@ -83,7 +110,7 @@ export default function LobbyView({
     const [usernameErr, setUsernameErr] = useState('');
     const [usernameMsg, setUsernameMsg] = useState('');
 
-    // Account: Change Password state (new password entered twice + email OTP)
+    // Account: Change Password state
     const [pwdStep, setPwdStep] = useState('form'); // form | verify
     const [newPassword, setNewPassword] = useState('');
     const [confirmPassword, setConfirmPassword] = useState('');
@@ -92,8 +119,17 @@ export default function LobbyView({
     const [pwdErr, setPwdErr] = useState('');
     const [pwdMsg, setPwdMsg] = useState('');
 
+    // Sync table settings form with active lobby when host
     useEffect(() => {
-        if (desktopTab === 'profile' || mobileTab === 'profile') {
+        if (lobby) {
+            setMaxPlayers(lobby.maxPlayers);
+            setIsPrivate(Boolean(lobby.isPrivate));
+            setRoomName(lobby.name || '');
+        }
+    }, [lobby?.lobbyId, lobby?.maxPlayers, lobby?.isPrivate, lobby?.name]);
+
+    useEffect(() => {
+        if (activeModal === 'profile') {
             apiFetch('/api/profile')
                 .then((data) => {
                     if (data && typeof data === 'object') setProfile(data);
@@ -101,7 +137,39 @@ export default function LobbyView({
                 .catch(() => {})
                 .finally(() => setProfileLoaded(true));
         }
-    }, [desktopTab, mobileTab]);
+    }, [activeModal]);
+
+    useEffect(() => {
+        if (activeModal === 'settings') {
+            setNewUsername(user.username || '');
+        }
+    }, [activeModal, user.username]);
+
+    const isHost = !lobby || lobby.hostUserId === user.id;
+    const slots = lobby ? lobby.slots : [{ userId: user.id, name: user.username, isBot: false, botDifficulty: 'Medium' }];
+    const pendingInvites = lobby?.pendingInvites || [];
+    const maxPartySlots = lobby ? lobby.maxPlayers : 4;
+    const incomingCount = friendsData.incoming.length;
+    const onlineFriendsCount = friendsData.friends.filter((f) => f.online).length;
+
+    // Build 4-slot party lineup (members + pending invites + open empty slots)
+    const lineup = [];
+    for (let i = 0; i < slots.length; i++) {
+        lineup.push({ kind: 'member', key: `m-${slots[i].userId ?? `bot-${i}`}`, slotIndex: i, slot: slots[i] });
+    }
+    for (let i = 0; i < pendingInvites.length && lineup.length < maxPartySlots; i++) {
+        lineup.push({ kind: 'pending', key: `p-${pendingInvites[i].userId}`, pending: pendingInvites[i] });
+    }
+    while (lineup.length < maxPartySlots) {
+        lineup.push({ kind: 'empty', key: `e-${lineup.length}` });
+    }
+
+    // Reorder formation so seat 0 (Party Leader / You) sits prominently near center
+    const displayLineup = lineup.length === 4
+        ? [lineup[1], lineup[0], lineup[2], lineup[3]]
+        : lineup.length === 3
+            ? [lineup[1], lineup[0], lineup[2]]
+            : lineup;
 
     async function addFriend(e) {
         e.preventDefault();
@@ -129,27 +197,57 @@ export default function LobbyView({
         refreshFriends();
     }
 
-    function copyRoomCode() {
-        if (!lobby?.lobbyId) return;
+    function copyCode() {
+        if (!lobby) return;
         navigator.clipboard?.writeText(lobby.lobbyId).catch(() => {});
         setCopiedCode(true);
         setTimeout(() => setCopiedCode(false), 1800);
     }
 
     function copyInviteLink() {
-        if (!lobby?.lobbyId) return;
-        const url = `${window.location.origin}/?join=${lobby.lobbyId}`;
+        if (!lobby) return;
+        const url = `${window.location.origin}${window.location.pathname}?join=${encodeURIComponent(lobby.lobbyId)}`;
         navigator.clipboard?.writeText(url).catch(() => {});
         setCopiedLink(true);
         setTimeout(() => setCopiedLink(false), 1800);
+    }
+
+    function handleInviteFriend(friendUserId) {
+        hub.invoke('EnsurePartyAndInvite', friendUserId).catch(() => {});
+    }
+
+    function handleAddBot(difficulty) {
+        if (lobby) {
+            hub.invoke('AddBot', lobby.lobbyId, difficulty).catch(() => {});
+        } else {
+            hub.invoke('EnsurePartyAndAddBot', difficulty).catch(() => {});
+        }
+    }
+
+    function handleTableSubmit(e) {
+        e.preventDefault();
+        if (lobby && isHost) {
+            hub.invoke('UpdateLobbySettings', lobby.lobbyId, maxPlayers, isPrivate, roomName.trim() || null).catch(() => {});
+        } else {
+            hub.invoke('CreateLobby', maxPlayers, isPrivate, roomName.trim() || null).catch(() => {});
+        }
+    }
+
+    function handleJoinByCode(e) {
+        e.preventDefault();
+        const code = joinCode.trim();
+        if (!code) return;
+        hub.invoke('JoinLobby', code).catch(() => {});
+        setJoinCode('');
+        setActiveModal(null);
     }
 
     async function handleSaveUsername(e) {
         e.preventDefault();
         setUsernameErr('');
         setUsernameMsg('');
-        const cleaned = newUsername.trim();
-        if (cleaned.length < 3 || cleaned.length > 24) {
+        const trimmed = newUsername.trim();
+        if (trimmed.length < 3 || trimmed.length > 24) {
             setUsernameErr('Username must be between 3 and 24 characters.');
             return;
         }
@@ -157,10 +255,10 @@ export default function LobbyView({
         try {
             const res = await apiFetch('/api/auth/change-username', {
                 method: 'POST',
-                body: JSON.stringify({ newUsername: cleaned })
+                body: JSON.stringify({ newUsername: trimmed })
             });
             setNewUsername(res.user.username);
-            setUsernameMsg(res.message || 'Username updated successfully.');
+            setUsernameMsg(res.message || 'Username updated.');
             onAccountUpdated?.(res.user, res.token, true);
         } catch (ex) {
             setUsernameErr(ex.message);
@@ -170,11 +268,11 @@ export default function LobbyView({
     }
 
     async function handleRequestPasswordCode(e) {
-        if (e) e.preventDefault();
+        e?.preventDefault();
         setPwdErr('');
         setPwdMsg('');
-        if (newPassword.length < 8) {
-            setPwdErr('New password must be at least 8 characters.');
+        if (newPassword.length < 8 || newPassword.length > 128) {
+            setPwdErr('New password must be between 8 and 128 characters.');
             return;
         }
         if (newPassword !== confirmPassword) {
@@ -183,9 +281,7 @@ export default function LobbyView({
         }
         setPwdBusy(true);
         try {
-            const res = await apiFetch('/api/auth/change-password/request', {
-                method: 'POST'
-            });
+            const res = await apiFetch('/api/auth/change-password/request', { method: 'POST' });
             setPwdCode('');
             setPwdStep('verify');
             setPwdMsg(res.message || '6-digit verification code sent to your email.');
@@ -208,11 +304,7 @@ export default function LobbyView({
         try {
             const res = await apiFetch('/api/auth/change-password/confirm', {
                 method: 'POST',
-                body: JSON.stringify({
-                    code: pwdCode.trim(),
-                    newPassword,
-                    confirmPassword
-                })
+                body: JSON.stringify({ code: pwdCode.trim(), newPassword, confirmPassword })
             });
             setNewPassword('');
             setConfirmPassword('');
@@ -226,8 +318,6 @@ export default function LobbyView({
             setPwdBusy(false);
         }
     }
-
-    const incomingCount = friendsData.incoming.length;
 
     const stats = profile?.stats || {
         wins: user.wins ?? 0,
@@ -249,574 +339,976 @@ export default function LobbyView({
         ? new Date(stats.memberSinceUtc).toLocaleDateString(undefined, { month: 'short', year: 'numeric' })
         : null;
 
-    const profilePanel = (
-        <div className="profile-stack">
-            <section className="parchment-panel profile-hero-card">
-                <div className="profile-hero-top">
-                    <div className="profile-identity">
-                        <div className="profile-avatar" aria-hidden="true">{userInitial}</div>
-                        <div className="profile-identity-text">
-                            <h2 className="panel-heading">{user.username}</h2>
-                            <span className="muted-ink">
-                                {memberSinceLabel ? `Settler since ${memberSinceLabel}` : 'Island Settler'}
-                            </span>
-                        </div>
-                    </div>
-                    <div className="profile-headline-pills">
-                        <span className="profile-pill"><strong>{stats.wins}</strong> Wins</span>
-                        <span className="profile-pill"><strong>{stats.gamesPlayed}</strong> Matches</span>
-                        <span className={`profile-pill ${stats.currentWinStreak >= 2 ? 'streak-hot' : ''}`}>
-                            <strong>{stats.currentWinStreak}</strong> Streak
-                        </span>
-                        <span className="profile-pill">Best <strong>{stats.bestWinStreak}</strong></span>
-                    </div>
-                </div>
-
-                <div className="career-stats-grid" aria-label="Career Totals">
-                    <div className="career-stat-tile">
-                        <span className="career-stat-icon"><ShieldIcon size={18} fill="#f3c64f" /></span>
-                        <strong className="career-stat-val">{stats.totalVpEarned}</strong>
-                        <span className="career-stat-lbl">Total VP</span>
-                    </div>
-                    <div className="career-stat-tile">
-                        <span className="career-stat-icon"><PieceIcon type="city" color="#c98316" size={18} /></span>
-                        <strong className="career-stat-val">{stats.totalCitiesBuilt}</strong>
-                        <span className="career-stat-lbl">Cities</span>
-                    </div>
-                    <div className="career-stat-tile">
-                        <span className="career-stat-icon"><PieceIcon type="settlement" color="#2e9e63" size={18} /></span>
-                        <strong className="career-stat-val">{stats.totalSettlementsBuilt}</strong>
-                        <span className="career-stat-lbl">Settlements</span>
-                    </div>
-                    <div className="career-stat-tile">
-                        <span className="career-stat-icon"><PieceIcon type="road" color="#b83227" size={18} /></span>
-                        <strong className="career-stat-val">{stats.totalRoadsBuilt}</strong>
-                        <span className="career-stat-lbl">Roads Built</span>
-                    </div>
-                    <div className="career-stat-tile">
-                        <span className="career-stat-icon"><PathIcon size={17} /></span>
-                        <strong className="career-stat-val">{stats.longestRoadAwards}</strong>
-                        <span className="career-stat-lbl">Longest Road</span>
-                    </div>
-                    <div className="career-stat-tile">
-                        <span className="career-stat-icon"><SwordIcon size={17} /></span>
-                        <strong className="career-stat-val">{stats.largestArmyAwards}</strong>
-                        <span className="career-stat-lbl">Largest Force</span>
-                        <span className="career-stat-sub">{stats.totalKnightsPlayed} knights</span>
-                    </div>
-                </div>
-            </section>
-
-            <section className="parchment-panel">
-                <div className="panel-header-bar compact">
-                    <h2 className="panel-heading sm">Match History</h2>
-                    <span className="muted-ink">
-                        {recentMatches.length > 0 ? `Last ${recentMatches.length} matches` : 'Personal log'}
-                    </span>
-                </div>
-                {!profileLoaded ? (
-                    <div className="lobby-empty-line">Loading your chronicle…</div>
-                ) : recentMatches.length === 0 ? (
-                    <div className="lobby-empty-line">
-                        Finish a match to start recording your island chronicle.
-                    </div>
-                ) : (
-                    <div className="match-history-list">
-                        {recentMatches.map((m) => (
-                            <div key={m.id} className={`match-history-row ${m.won ? 'won' : 'lost'}`}>
-                                <div className="match-row-top">
-                                    <div className="match-row-left">
-                                        <span className={`result-pill ${m.won ? 'won' : 'lost'}`}>
-                                            {m.won ? 'Victory' : 'Defeat'}
-                                        </span>
-                                        <span className="match-placement">#{m.placement}</span>
-                                        <strong className="match-vp">{m.victoryPoints} VP</strong>
-                                    </div>
-                                    <span className="muted-ink match-date">
-                                        {new Date(m.finishedAtUtc).toLocaleDateString()}
-                                    </span>
-                                </div>
-                                <div className="match-row-sub">
-                                    {!m.won && <span>Won by <strong>{m.winnerName}</strong> • </span>}
-                                    <span>{m.playerCount}P • {m.turnCount} turns</span>
-                                </div>
-                                <div className="match-chips">
-                                    <span className="match-chip">{m.citiesBuilt} Cities</span>
-                                    <span className="match-chip">{m.settlementsBuilt} Settle</span>
-                                    <span className="match-chip">{m.roadsBuilt} Roads</span>
-                                    {m.hadLongestRoad && (
-                                        <span className="match-chip award">Longest Road</span>
-                                    )}
-                                    {m.hadLargestArmy && (
-                                        <span className="match-chip award">Largest Force</span>
-                                    )}
-                                </div>
-                            </div>
-                        ))}
-                    </div>
-                )}
-            </section>
-        </div>
-    );
-
-    const accountPanel = (
-        <div className="lobby-account-grid">
-            <section className="parchment-panel">
-                <div className="panel-header-bar compact">
-                    <div>
-                        <h2 className="panel-heading sm">Change Username</h2>
-                        <span className="muted-ink">Updates immediately — no email code required.</span>
-                    </div>
-                </div>
-                <form className="form-stack" onSubmit={handleSaveUsername}>
-                    <div className="account-current-row">
-                        <span className="field-label">Current Username</span>
-                        <strong>{user.username}</strong>
-                    </div>
-                    <label className="auth-field">
-                        <span>New Username</span>
-                        <input
-                            className="parchment-input"
-                            placeholder="3–24 characters"
-                            autoComplete="username"
-                            value={newUsername}
-                            onChange={(e) => setNewUsername(e.target.value)}
-                            maxLength={24}
-                            required
-                        />
-                    </label>
-                    <button type="submit" className="btn-amber full" disabled={usernameBusy || newUsername.trim() === user.username}>
-                        {usernameBusy ? 'Saving…' : 'Save Username'}
-                    </button>
-                    {usernameErr && <div className="banner-err" role="alert">{usernameErr}</div>}
-                    {usernameMsg && <div className="banner-ok" role="status">{usernameMsg}</div>}
-                </form>
-            </section>
-
-            <section className="parchment-panel">
-                <div className="panel-header-bar compact">
-                    <div>
-                        <h2 className="panel-heading sm">Change Password</h2>
-                        <span className="muted-ink">Enter your new password twice and confirm via email.</span>
-                    </div>
-                </div>
-
-                {pwdStep === 'form' ? (
-                    <form className="form-stack" onSubmit={handleRequestPasswordCode}>
-                        <div className="account-current-row">
-                            <span className="field-label">Verification Email</span>
-                            <strong>{user.email}</strong>
-                        </div>
-                        <label className="auth-field">
-                            <span>New Password</span>
-                            <PasswordInput
-                                placeholder="Minimum 8 characters"
-                                autoComplete="new-password"
-                                value={newPassword}
-                                onChange={(e) => setNewPassword(e.target.value)}
-                            />
-                        </label>
-                        <label className="auth-field">
-                            <span>Confirm New Password</span>
-                            <PasswordInput
-                                placeholder="Re-enter new password"
-                                autoComplete="new-password"
-                                value={confirmPassword}
-                                onChange={(e) => setConfirmPassword(e.target.value)}
-                            />
-                        </label>
-                        <button type="submit" className="btn-amber full" disabled={pwdBusy}>
-                            <KeyIcon size={15} />
-                            <span>{pwdBusy ? 'Sending Code…' : 'Send Verification Code'}</span>
-                        </button>
-                    </form>
-                ) : (
-                    <form className="form-stack" onSubmit={handleConfirmPasswordChange}>
-                        <p className="muted-ink" style={{ margin: 0, textAlign: 'center' }}>
-                            Enter the 6-digit code sent to <strong>{user.email}</strong>.
-                        </p>
-                        <input
-                            className="parchment-input otp-input"
-                            placeholder="000000"
-                            inputMode="numeric"
-                            autoComplete="one-time-code"
-                            maxLength={6}
-                            value={pwdCode}
-                            onChange={(e) => setPwdCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                            required
-                        />
-                        <button type="submit" className="btn-amber full" disabled={pwdBusy || pwdCode.length < 6}>
-                            {pwdBusy ? 'Updating…' : 'Confirm Password Change'}
-                        </button>
-                        <div className="spread">
-                            <button type="button" className="wood-btn sm" disabled={pwdBusy} onClick={() => handleRequestPasswordCode(null)}>
-                                Resend Code
-                            </button>
-                            <button type="button" className="wood-btn sm" disabled={pwdBusy} onClick={() => { setPwdStep('form'); setPwdErr(''); setPwdMsg(''); }}>
-                                Back
-                            </button>
-                        </div>
-                    </form>
-                )}
-
-                {pwdErr && <div className="banner-err" role="alert">{pwdErr}</div>}
-                {pwdMsg && <div className="banner-ok" role="status">{pwdMsg}</div>}
-            </section>
-
-            <section className="parchment-panel account-appearance-card">
-                <div className="panel-header-bar compact">
-                    <div>
-                        <h2 className="panel-heading sm">Appearance</h2>
-                        <span className="muted-ink">Match your device theme or pick Light or Dark mode.</span>
-                    </div>
-                </div>
-                <div className="theme-segmented" role="radiogroup" aria-label="Color theme">
-                    {[
-                        { id: 'system', label: 'System' },
-                        { id: 'light', label: 'Light', icon: <SunIcon size={14} /> },
-                        { id: 'dark', label: 'Dark', icon: <MoonIcon size={14} /> }
-                    ].map((opt) => (
-                        <button
-                            key={opt.id}
-                            type="button"
-                            role="radio"
-                            aria-checked={themeMode === opt.id}
-                            className={`theme-seg-btn ${themeMode === opt.id ? 'active' : ''}`}
-                            onClick={() => setThemeMode(opt.id)}
-                        >
-                            {opt.icon}
-                            <span>{opt.label}</span>
-                        </button>
-                    ))}
-                </div>
-            </section>
-        </div>
-    );
+    const alreadySeatedIds = new Set(slots.filter((s) => s.userId != null).map((s) => s.userId));
+    const pendingIds = new Set(pendingInvites.map((p) => p.userId));
 
     return (
-        <div className="lobby-stage">
-            {/* Clean Desktop Top Switcher */}
-            <div className="lobby-desktop-tabs" role="tablist" aria-label="Harbor sections">
-                <button
-                    type="button"
-                    role="tab"
-                    aria-selected={desktopTab === 'hall'}
-                    className={desktopTab === 'hall' ? 'active' : ''}
-                    onClick={() => setDesktopTab('hall')}
-                >
-                    <PieceIcon type="settlement" color={desktopTab === 'hall' ? '#f2cf70' : '#94a3b8'} size={15} />
-                    <span>Play</span>
-                </button>
-                <button
-                    type="button"
-                    role="tab"
-                    aria-selected={desktopTab === 'profile'}
-                    className={desktopTab === 'profile' ? 'active' : ''}
-                    onClick={() => setDesktopTab('profile')}
-                >
-                    <ShieldIcon size={15} fill={desktopTab === 'profile' ? '#f2cf70' : '#94a3b8'} />
-                    <span>Profile</span>
-                </button>
-                <button
-                    type="button"
-                    role="tab"
-                    aria-selected={desktopTab === 'account'}
-                    className={desktopTab === 'account' ? 'active' : ''}
-                    onClick={() => { setDesktopTab('account'); setNewUsername(user.username || ''); }}
-                >
-                    <KeyIcon size={15} />
-                    <span>Account</span>
-                </button>
+        <div className={`party-hub ${screen === 'play' ? 'is-play-screen' : ''}`}>
+            {/* Scenic full-bleed island & ocean vista */}
+            <div className="hub-backdrop" aria-hidden="true">
+                <div className="hub-sun" />
+                <div className="hub-clouds" />
+                <svg className="hub-horizon-svg" viewBox="0 0 1440 420" preserveAspectRatio="none">
+                    <path d="M0,255 Q220,165 430,240 T900,235 T1440,210 L1440,420 L0,420 Z" className="hub-hill-far" />
+                    <path d="M0,295 Q300,215 620,285 T1220,260 L1440,280 L1440,420 L0,420 Z" className="hub-hill-mid" />
+                    <path d="M0,330 Q400,285 720,318 T1440,305 L1440,420 L0,420 Z" className="hub-ground" />
+                    <path d="M440,420 L620,312 L820,312 L1000,420 Z" className="hub-road" />
+                </svg>
             </div>
 
-            {/* Clean Mobile 4-Way Segmented Bar */}
-            <div className="lobby-mobile-tabs four" role="tablist" aria-label="Lobby sections">
-                <button
-                    type="button"
-                    role="tab"
-                    aria-selected={mobileTab === 'play'}
-                    className={mobileTab === 'play' ? 'active' : ''}
-                    onClick={() => setMobileTab('play')}
-                >
-                    <span>Play</span>
-                </button>
-                <button
-                    type="button"
-                    role="tab"
-                    aria-selected={mobileTab === 'friends'}
-                    className={mobileTab === 'friends' ? 'active' : ''}
-                    onClick={() => setMobileTab('friends')}
-                >
-                    <span>Friends</span>
-                    {incomingCount > 0 && <span className="tab-count-badge">{incomingCount}</span>}
-                </button>
-                <button
-                    type="button"
-                    role="tab"
-                    aria-selected={mobileTab === 'profile'}
-                    className={mobileTab === 'profile' ? 'active' : ''}
-                    onClick={() => setMobileTab('profile')}
-                >
-                    <span>Profile</span>
-                </button>
-                <button
-                    type="button"
-                    role="tab"
-                    aria-selected={mobileTab === 'account'}
-                    className={mobileTab === 'account' ? 'active' : ''}
-                    onClick={() => { setMobileTab('account'); setNewUsername(user.username || ''); }}
-                >
-                    <span>Account</span>
-                </button>
-            </div>
-
-            {desktopTab === 'profile' && <div className="lobby-desktop-account">{profilePanel}</div>}
-            {desktopTab === 'account' && <div className="lobby-desktop-account">{accountPanel}</div>}
-            {mobileTab === 'profile' && <div className="lobby-mobile-account">{profilePanel}</div>}
-            {mobileTab === 'account' && <div className="lobby-mobile-account">{accountPanel}</div>}
-
-            <div className={`lobby-container desktop-tab-${desktopTab} mobile-tab-${mobileTab}`}>
-                {/* Main Play Panel (calm, divider-separated, zero box clutter) */}
-                <section className="parchment-panel lobby-play-col">
-                    <div className="lobby-calm-header">
-                        <h2 className="panel-heading">Play</h2>
-                        <span className="lobby-stat-line">
-                            {user.wins} Wins • {user.gamesPlayed} Games
-                        </span>
+            {/* Incoming party invite toast */}
+            {invite && (
+                <div className="hub-invite-toast" role="alert">
+                    <div className="hub-invite-text">
+                        <strong>{invite.fromUsername}</strong> invited you to <strong>{invite.lobbyName}</strong> ({invite.maxPlayers}P)
                     </div>
+                    <div className="hub-invite-btns">
+                        <button type="button" className="btn-amber sm" onClick={onAcceptInvite}>Join Party</button>
+                        <button type="button" className="wood-btn sm" onClick={onDismissInvite}>Dismiss</button>
+                    </div>
+                </div>
+            )}
 
-                    {lobby ? (
-                        <div className="active-room-card">
-                            <div className="spread">
-                                <div className="room-meta-col">
-                                    <h3 className="room-title">{lobby.name}</h3>
-                                    <div className="room-code-row">
-                                        <span className="muted-ink">
-                                            {lobby.isPrivate ? 'Private' : 'Public'} • {lobby.slots.length}/{lobby.maxPlayers} seated
-                                        </span>
-                                        <button type="button" className="code-copy-pill" onClick={copyRoomCode} title="Copy room code">
-                                            <span>{lobby.lobbyId}</span>
-                                            {copiedCode ? <CheckIcon size={12} /> : <CopyIcon size={12} />}
-                                        </button>
-                                        <button type="button" className="code-copy-pill" onClick={copyInviteLink} title="Copy shareable invite link">
-                                            {copiedLink ? <CheckIcon size={12} /> : <LinkIcon size={12} />}
-                                            <span>{copiedLink ? 'Copied Link' : 'Invite Link'}</span>
-                                        </button>
-                                    </div>
-                                </div>
+            {/* Top HUD Chrome */}
+            <header className="hub-topbar">
+                {screen === 'hub' ? (
+                    <button
+                        type="button"
+                        className="hub-profile-btn"
+                        onClick={() => setActiveModal('profile')}
+                        title="Open Career Profile & Match History"
+                    >
+                        <span className="hub-profile-hex">
+                            <span className="hub-profile-initial">{userInitial}</span>
+                            <span className="hub-profile-tag">Profile</span>
+                        </span>
+                        <span className="hub-profile-meta">
+                            <strong>{user.username}</strong>
+                            <span className="hub-profile-wins">{user.wins} Wins • {user.gamesPlayed} Games</span>
+                        </span>
+                    </button>
+                ) : (
+                    <button type="button" className="wood-btn sm" onClick={() => setScreen('hub')}>
+                        <ArrowLeftIcon size={15} />
+                        <span>Back to Party</span>
+                    </button>
+                )}
+
+                <div className="hub-brand-center">
+                    <CrestLogo size={28} />
+                    <span className="brand-wordmark sm">HexSettlers</span>
+                </div>
+
+                <div className="hub-topbar-right">
+                    <button
+                        type="button"
+                        className="wood-btn sm icon-only-btn"
+                        onClick={onToggleTheme}
+                        title={resolvedTheme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+                        aria-label={resolvedTheme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+                    >
+                        {resolvedTheme === 'dark' ? <SunIcon size={14} /> : <MoonIcon size={14} />}
+                    </button>
+                    <button
+                        type="button"
+                        className="wood-btn sm icon-only-btn"
+                        onClick={() => setMutedState(toggleMute())}
+                        title={muted ? 'Unmute sound effects' : 'Mute sound effects'}
+                        aria-label={muted ? 'Unmute sound effects' : 'Mute sound effects'}
+                    >
+                        {muted ? <VolumeOffIcon size={14} /> : <VolumeOnIcon size={14} />}
+                    </button>
+                    <button type="button" className="wood-btn sm" onClick={onLogout} title="Log Out">
+                        <LogOutIcon size={14} />
+                        <span className="hide-xs">Log Out</span>
+                    </button>
+                </div>
+            </header>
+
+            {screen === 'hub' ? (
+                <>
+                    {/* Left & Right Floating Icon Rails (desktop) */}
+                    <nav className="hub-rail hub-rail-left" aria-label="Social">
+                        <button type="button" className="hub-rail-btn" onClick={() => setActiveModal('friends')}>
+                            <UsersIcon size={20} />
+                            <span>Friends</span>
+                            {incomingCount > 0 && <span className="hub-badge">{incomingCount}</span>}
+                            {incomingCount === 0 && onlineFriendsCount > 0 && (
+                                <span className="hub-badge online">{onlineFriendsCount}</span>
+                            )}
+                        </button>
+                        <button type="button" className="hub-rail-btn" onClick={() => setActiveModal('tables')}>
+                            <PieceIcon type="settlement" color="#f2cf70" size={20} />
+                            <span>Tables</span>
+                            {publicLobbies.length > 0 && <span className="hub-badge subtle">{publicLobbies.length}</span>}
+                        </button>
+                    </nav>
+
+                    <nav className="hub-rail hub-rail-right" aria-label="Info and settings">
+                        <button type="button" className="hub-rail-btn" onClick={() => setActiveModal('rules')}>
+                            <BookIcon size={20} />
+                            <span>Rules</span>
+                        </button>
+                        <button type="button" className="hub-rail-btn" onClick={() => setActiveModal('settings')}>
+                            <GearIcon size={20} />
+                            <span>Settings</span>
+                        </button>
+                    </nav>
+
+                    {/* Center Party Lineup Stage */}
+                    <main className="hub-stage">
+                        {lobby && (
+                            <div className="hub-party-chip">
+                                <CrownIcon size={14} />
+                                <span>{lobby.name}</span>
+                                <span className="hub-party-count">{slots.length}/{lobby.maxPlayers}</span>
+                                <span className={`hub-party-vis ${lobby.isPrivate ? 'priv' : 'pub'}`}>
+                                    {lobby.isPrivate ? 'Private' : 'Public'}
+                                </span>
+                                <button type="button" className="hub-mini-copy" onClick={copyInviteLink} title="Copy invite link">
+                                    {copiedLink ? <CheckIcon size={13} /> : <LinkIcon size={13} />}
+                                    <span>{copiedLink ? 'Copied' : 'Invite'}</span>
+                                </button>
                             </div>
+                        )}
 
-                            <div className="seat-grid">
-                                {Array.from({ length: lobby.maxPlayers }).map((_, idx) => {
-                                    const s = lobby.slots[idx];
-                                    const seatColors = ['#c94030', '#2b6cb0', '#d68910', '#2d7a4f'];
-                                    return s ? (
-                                        <div key={idx} className="seat-plaque filled">
-                                            <span className="row" style={{ flexWrap: 'nowrap' }}>
-                                                <PieceIcon type="settlement" color={seatColors[idx % seatColors.length]} size={20} />
-                                                <div>
-                                                    <strong className="seat-name">
-                                                        {s.name} {idx === 0 && <CrownIcon size={13} />}
-                                                    </strong>
-                                                    <div className="seat-role">
-                                                        {s.isBot ? `${botTierLabel(s.botDifficulty)} AI` : idx === 0 ? 'Host' : 'Player'}
-                                                    </div>
-                                                </div>
-                                            </span>
-                                            {lobby.hostUserId === user.id && idx > 0 && (
-                                                <button type="button" className="wood-btn sm" onClick={() => hub.invoke('RemoveSlot', lobby.lobbyId, idx)}>Remove</button>
+                        <div className={`hub-stage-lineup count-${displayLineup.length}`}>
+                            {displayLineup.map((item) => {
+                                if (item.kind === 'member') {
+                                    const s = item.slot;
+                                    const isSeatHost = lobby ? s.userId === lobby.hostUserId : item.slotIndex === 0;
+                                    const isMe = s.userId === user.id;
+                                    const canRemove = Boolean(lobby && isHost && item.slotIndex > 0 && !isMe);
+                                    const roleText = s.isBot
+                                        ? `${botTierLabel(s.botDifficulty)} Bot`
+                                        : isSeatHost
+                                            ? 'Party Leader'
+                                            : 'Joined';
+                                    return (
+                                        <div
+                                            key={item.key}
+                                            className={`hub-member-slot ${isSeatHost ? 'is-leader' : ''} ${s.isBot ? 'is-bot' : ''}`}
+                                        >
+                                            <div className="hub-nameplate">
+                                                <span className="hub-member-name">
+                                                    {isSeatHost && <CrownIcon size={13} />}
+                                                    <span>{s.name}</span>
+                                                </span>
+                                                <span className={`hub-member-status ${isSeatHost ? 'leader' : s.isBot ? 'bot' : 'ready'}`}>
+                                                    {roleText}
+                                                </span>
+                                            </div>
+                                            <div className="hub-avatar-wrap">
+                                                <SettlerAvatar
+                                                    seatIndex={item.slotIndex}
+                                                    isBot={s.isBot}
+                                                    botDifficulty={s.botDifficulty}
+                                                    isLeader={isSeatHost}
+                                                    size={isSeatHost ? 124 : 108}
+                                                />
+                                            </div>
+                                            <div className="hub-slot-footer">
+                                                {canRemove ? (
+                                                    <button
+                                                        type="button"
+                                                        className="hub-hex-action remove"
+                                                        onClick={() => hub.invoke('RemoveSlot', lobby.lobbyId, item.slotIndex)}
+                                                        title={`Remove ${s.name}`}
+                                                        aria-label={`Remove ${s.name}`}
+                                                    >
+                                                        ✕
+                                                    </button>
+                                                ) : (
+                                                    <span className="hub-hex-spacer" aria-hidden="true" />
+                                                )}
+                                            </div>
+                                        </div>
+                                    );
+                                }
+
+                                if (item.kind === 'pending') {
+                                    const p = item.pending;
+                                    return (
+                                        <div key={item.key} className="hub-member-slot is-pending">
+                                            <div className="hub-nameplate">
+                                                <span className="hub-member-name">{p.username}</span>
+                                                <span className="hub-member-status invited">Invited…</span>
+                                            </div>
+                                            <div className="hub-avatar-wrap">
+                                                <SettlerAvatar isPending size={102} />
+                                            </div>
+                                            <div className="hub-slot-footer">
+                                                {isHost && lobby ? (
+                                                    <button
+                                                        type="button"
+                                                        className="hub-hex-action remove"
+                                                        onClick={() => hub.invoke('CancelPartyInvite', lobby.lobbyId, p.userId)}
+                                                        title={`Cancel invite for ${p.username}`}
+                                                        aria-label={`Cancel invite for ${p.username}`}
+                                                    >
+                                                        ✕
+                                                    </button>
+                                                ) : (
+                                                    <span className="hub-hex-spacer" aria-hidden="true" />
+                                                )}
+                                            </div>
+                                        </div>
+                                    );
+                                }
+
+                                return (
+                                    <div key={item.key} className="hub-member-slot is-empty">
+                                        <div className="hub-avatar-wrap">
+                                            <SettlerAvatar isEmpty size={100} />
+                                        </div>
+                                        <div className="hub-slot-footer">
+                                            {isHost ? (
+                                                <button
+                                                    type="button"
+                                                    className="hub-hex-action add"
+                                                    onClick={() => setActiveModal('addSlot')}
+                                                    title="Invite friend or add bot"
+                                                    aria-label="Invite friend or add bot"
+                                                >
+                                                    <UserPlusIcon size={18} />
+                                                </button>
+                                            ) : (
+                                                <span className="hub-hex-spacer" aria-hidden="true" />
                                             )}
                                         </div>
-                                    ) : (
-                                        <div key={idx} className="seat-plaque empty">
-                                            <span>Open Seat #{idx + 1}</span>
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    </main>
+
+                    {/* Mobile quick icon strip (replaces side rails on small screens) */}
+                    <div className="hub-mobile-rail" aria-label="Menu">
+                        <button type="button" className="hub-mobile-rail-btn" onClick={() => setActiveModal('friends')}>
+                            <UsersIcon size={18} />
+                            <span>Friends</span>
+                            {incomingCount > 0 && <span className="hub-badge">{incomingCount}</span>}
+                        </button>
+                        <button type="button" className="hub-mobile-rail-btn" onClick={() => setActiveModal('tables')}>
+                            <PieceIcon type="settlement" color="#f2cf70" size={18} />
+                            <span>Tables</span>
+                        </button>
+                        <button type="button" className="hub-mobile-rail-btn" onClick={() => setActiveModal('rules')}>
+                            <BookIcon size={18} />
+                            <span>Rules</span>
+                        </button>
+                        <button type="button" className="hub-mobile-rail-btn" onClick={() => setActiveModal('settings')}>
+                            <GearIcon size={18} />
+                            <span>Settings</span>
+                        </button>
+                    </div>
+
+                    {/* Bottom Action Bar */}
+                    <footer className="hub-bottom-bar">
+                        <div className="hub-bottom-left">
+                            <button type="button" className="wood-btn hub-bottom-sec" onClick={() => setActiveModal('tables')}>
+                                <PieceIcon type="settlement" color="#f2cf70" size={16} />
+                                <span>Tables</span>
+                            </button>
+                            {lobby && (
+                                <button
+                                    type="button"
+                                    className="hub-leave-btn"
+                                    onClick={() => hub.invoke('LeaveLobby', lobby.lobbyId)}
+                                >
+                                    <span>✕ Leave</span>
+                                </button>
+                            )}
+                        </div>
+                        <button
+                            type="button"
+                            className="hub-play-cta"
+                            onClick={() => setScreen('play')}
+                        >
+                            <span>PLAY</span>
+                            <DiceIcon size={20} />
+                        </button>
+                    </footer>
+                </>
+            ) : (
+                /* ===== PLAY SETUP SCREEN ===== */
+                <main className="play-setup-main">
+                    <div className="play-setup-header">
+                        <div>
+                            <h1 className="play-setup-title">Ready to Settle</h1>
+                            <p className="play-setup-sub">
+                                {lobby
+                                    ? `Party: ${lobby.name} (${slots.length}/${lobby.maxPlayers} players)`
+                                    : 'Play solo with bots, open a table for friends, or join a quick match.'}
+                            </p>
+                        </div>
+                        {lobby && (
+                            <div className="room-code-row">
+                                <button type="button" className="code-copy-pill" onClick={copyCode}>
+                                    {copiedCode ? <CheckIcon size={13} /> : <CopyIcon size={13} />}
+                                    <span>{copiedCode ? 'Copied' : `Code: ${lobby.lobbyId}`}</span>
+                                </button>
+                                <button type="button" className="code-copy-pill" onClick={copyInviteLink}>
+                                    {copiedLink ? <CheckIcon size={13} /> : <LinkIcon size={13} />}
+                                    <span>{copiedLink ? 'Link Copied' : 'Copy Invite Link'}</span>
+                                </button>
+                            </div>
+                        )}
+                    </div>
+
+                    <div className="play-setup-grid">
+                        {/* Party Roster & Start */}
+                        <section className="parchment-panel">
+                            <div className="panel-header-bar compact">
+                                <h2 className="panel-heading sm">Your Party</h2>
+                                <span className="muted-ink">{slots.length} / {maxPartySlots} seated</span>
+                            </div>
+
+                            <div className="play-roster-list">
+                                {slots.map((s, i) => {
+                                    const isSeatHost = lobby ? s.userId === lobby.hostUserId : i === 0;
+                                    const canRemove = Boolean(lobby && isHost && i > 0 && s.userId !== user.id);
+                                    return (
+                                        <div key={`${s.userId ?? 'bot'}-${i}`} className="rank-row">
+                                            <span className="rank-left">
+                                                <span className="play-seat-num">{i + 1}</span>
+                                                <strong>{s.name}</strong>
+                                                {isSeatHost && <span className="you-tag">Host</span>}
+                                                {s.isBot && <span className="score-bot-tag">{botTierLabel(s.botDifficulty)} Bot</span>}
+                                            </span>
+                                            {canRemove && (
+                                                <button
+                                                    type="button"
+                                                    className="wood-btn sm"
+                                                    onClick={() => hub.invoke('RemoveSlot', lobby.lobbyId, i)}
+                                                >
+                                                    Remove
+                                                </button>
+                                            )}
                                         </div>
                                     );
                                 })}
                             </div>
 
-                            {lobby.hostUserId === user.id && lobby.slots.length < lobby.maxPlayers && (
-                                <div className="bot-add-bar">
-                                    <select className="parchment-select" value={botDiff} onChange={(e) => setBotDiff(e.target.value)}>
-                                        <option value="Easy">Rookie Bot</option>
-                                        <option value="Medium">Intermediate Bot</option>
-                                        <option value="Hard">Expert Bot</option>
-                                    </select>
-                                    <button type="button" className="wood-btn" onClick={() => hub.invoke('AddBot', lobby.lobbyId, botDiff)}>
-                                        + Add Bot
+                            {isHost && slots.length < maxPartySlots && (
+                                <div className="play-bot-bar">
+                                    <span className="field-label">Add AI Bot</span>
+                                    <div className="play-bot-btns">
+                                        {['Easy', 'Medium', 'Hard'].map((tier) => (
+                                            <button
+                                                key={tier}
+                                                type="button"
+                                                className="wood-btn sm"
+                                                onClick={() => handleAddBot(tier)}
+                                            >
+                                                + {botTierLabel(tier)}
+                                            </button>
+                                        ))}
+                                    </div>
+                                </div>
+                            )}
+
+                            {isHost && (
+                                <div className="play-invite-row">
+                                    <button type="button" className="wood-btn sm full" onClick={() => setActiveModal('friends')}>
+                                        <UsersIcon size={14} />
+                                        <span>Invite Friends to Party</span>
                                     </button>
                                 </div>
                             )}
 
-                            <div className="spread" style={{ marginTop: '0.25rem' }}>
-                                <button type="button" className="btn-ruby" onClick={() => hub.invoke('LeaveLobby', lobby.lobbyId)}>Leave</button>
-                                {lobby.hostUserId === user.id && (
-                                    <button
-                                        type="button"
-                                        className="btn-amber lg"
-                                        disabled={lobby.slots.length < 2}
-                                        onClick={() => hub.invoke('StartLobby', lobby.lobbyId)}
-                                    >
-                                        Start Match
-                                    </button>
-                                )}
-                            </div>
-                        </div>
-                    ) : (
-                        <>
-                            {/* Section 1: Quick Match */}
-                            <div className="lobby-section">
-                                <div className="section-title">Quick Match</div>
-                                {queueStatus.inQueue ? (
-                                    <div className="queue-banner">
-                                        <span className="queue-spinner" />
-                                        <div style={{ flex: 1 }}>
-                                            <strong>Finding {queueStatus.playerCount}P match…</strong>
-                                            <div className="muted-ink">{queueStatus.queueSize}/{queueStatus.playerCount} ready</div>
-                                        </div>
-                                        <button type="button" className="btn-ruby sm" onClick={() => hub.invoke('LeaveMatchmaking')}>Cancel</button>
-                                    </div>
-                                ) : (
-                                    <div className="mode-card-grid">
-                                        {[
-                                            { n: 2, title: '2P Duel', desc: 'Fast head-to-head' },
-                                            { n: 3, title: '3P Classic', desc: 'Balanced table' },
-                                            { n: 4, title: '4P Classic', desc: 'Full island match' }
-                                        ].map(({ n, title, desc }) => (
-                                            <button key={n} type="button" className="mode-tile" onClick={() => hub.invoke('JoinMatchmaking', n)}>
-                                                <div className="mode-tile-top">
-                                                    <span className="mode-badge">{n}P</span>
-                                                    <PieceIcon type={n === 4 ? 'city' : 'settlement'} color={n === 2 ? '#b44c27' : n === 3 ? '#2d6a4f' : '#c98a12'} size={20} />
-                                                </div>
-                                                <strong>{title}</strong>
-                                                <span>{desc}</span>
-                                            </button>
-                                        ))}
-                                    </div>
-                                )}
-                            </div>
-
-                            {/* Section 2: Host Custom Table */}
-                            <div className="lobby-section">
-                                <div className="section-title">Custom Table</div>
-                                <div className="create-table-row">
-                                    <input
-                                        className="parchment-input"
-                                        placeholder="Table name (optional)"
-                                        value={roomName}
-                                        onChange={(e) => setRoomName(e.target.value)}
-                                        style={{ flex: 1, minWidth: 150 }}
-                                    />
-                                    <select className="parchment-select" value={maxPlayers} onChange={(e) => setMaxPlayers(Number(e.target.value))}>
-                                        <option value={2}>2P</option>
-                                        <option value={3}>3P</option>
-                                        <option value={4}>4P</option>
-                                    </select>
-                                    <label className="check-pill">
-                                        <input type="checkbox" checked={isPrivate} onChange={(e) => setIsPrivate(e.target.checked)} />
-                                        <span>Private</span>
-                                    </label>
-                                    <button type="button" className="btn-amber" onClick={() => hub.invoke('CreateLobby', maxPlayers, isPrivate, roomName || null)}>
-                                        Create
-                                    </button>
-                                </div>
-                            </div>
-
-                            {/* Section 3: Open Tables */}
-                            <div className="lobby-section">
-                                <div className="spread">
-                                    <div className="section-title">Open Tables</div>
-                                    {publicLobbies.length > 0 && <span className="muted-ink">{publicLobbies.length} live</span>}
-                                </div>
-                                {publicLobbies.length === 0 ? (
-                                    <div className="lobby-empty-line">No open public tables right now.</div>
-                                ) : (
-                                    <div className="drawer-stack">
-                                        {publicLobbies.map((l) => (
-                                            <div key={l.lobbyId} className="table-row">
-                                                <div>
-                                                    <strong>{l.name}</strong>
-                                                    <div className="muted-ink">{l.slots.length}/{l.maxPlayers} seated</div>
-                                                </div>
-                                                <button type="button" className="btn-emerald sm" onClick={() => hub.invoke('JoinLobby', l.lobbyId)}>Join</button>
-                                            </div>
-                                        ))}
-                                    </div>
-                                )}
-                            </div>
-                        </>
-                    )}
-                </section>
-
-                {/* Calm Friends Sidebar */}
-                <aside className="parchment-panel lobby-friends-col">
-                    <div className="lobby-calm-header">
-                        <h3 className="panel-heading sm">Friends</h3>
-                        <span className="lobby-stat-line">{friendsData.friends.length}</span>
-                    </div>
-
-                    <form className="row" onSubmit={addFriend} style={{ flexWrap: 'nowrap', gap: '0.4rem' }}>
-                        <input
-                            className="parchment-input"
-                            placeholder="Username or email"
-                            value={friendInput}
-                            onChange={(e) => setFriendInput(e.target.value)}
-                            style={{ flex: 1, minWidth: 0 }}
-                            required
-                        />
-                        <button className="btn-amber sm">Add</button>
-                    </form>
-                    {friendMsg && <div className="muted-ink">{friendMsg}</div>}
-
-                    {friendsData.incoming.length > 0 && (
-                        <div className="lobby-section">
-                            <div className="section-title">Requests ({friendsData.incoming.length})</div>
-                            {friendsData.incoming.map((f) => (
-                                <div key={f.friendshipId} className="table-row">
-                                    <strong>{f.username}</strong>
-                                    <div className="row" style={{ gap: '0.35rem' }}>
-                                        <button type="button" className="btn-emerald sm" onClick={() => acceptFriend(f.friendshipId)}>Accept</button>
-                                        <button type="button" className="wood-btn sm" onClick={() => removeFriend(f.friendshipId)}>Decline</button>
-                                    </div>
-                                </div>
-                            ))}
-                        </div>
-                    )}
-
-                    <div className="drawer-stack">
-                        {friendsData.friends.length === 0 ? (
-                            <div className="lobby-empty-line">Add friends to invite them to your table.</div>
-                        ) : (
-                            friendsData.friends.map((f) => (
-                                <div key={f.friendshipId} className="table-row">
-                                    <span className="row" style={{ gap: '0.45rem' }}>
-                                        <span className={`online-gem ${f.online ? 'on' : 'off'}`} />
-                                        <strong>{f.username}</strong>
+                            {isHost ? (
+                                <button
+                                    type="button"
+                                    className="btn-amber full scoreboard-btn-lg"
+                                    disabled={!lobby || slots.length < 2}
+                                    onClick={() => hub.invoke('StartLobby', lobby.lobbyId)}
+                                >
+                                    <DiceIcon size={18} />
+                                    <span>
+                                        {!lobby || slots.length < 2
+                                            ? 'Add a Bot or Invite a Friend to Start'
+                                            : `Start Match (${slots.length}P)`}
                                     </span>
-                                    <div className="row" style={{ gap: '0.35rem' }}>
-                                        {lobby && f.online && (
-                                            <button type="button" className="btn-amber sm" onClick={() => hub.invoke('InviteFriend', lobby.lobbyId, f.userId)}>Invite</button>
-                                        )}
-                                        <button type="button" className="wood-btn sm" onClick={() => removeFriend(f.friendshipId)}>Remove</button>
-                                    </div>
+                                </button>
+                            ) : (
+                                <div className="queue-banner">
+                                    <span className="queue-spinner" aria-hidden="true" />
+                                    <span>Waiting for the party leader to start the match…</span>
                                 </div>
-                            ))
+                            )}
+                        </section>
+
+                        {/* Open Table / Public-Private Settings & Quick Match */}
+                        <section className="parchment-panel">
+                            <div className="panel-header-bar compact">
+                                <h2 className="panel-heading sm">
+                                    {lobby && isHost ? 'Table Settings' : 'Create or Join Table'}
+                                </h2>
+                                <span className="muted-ink">
+                                    {isPrivate ? 'Invite / Code only' : 'Open to everyone'}
+                                </span>
+                            </div>
+
+                            {isHost ? (
+                                <form className="form-stack" onSubmit={handleTableSubmit}>
+                                    <label className="auth-field">
+                                        <span>Table Name</span>
+                                        <input
+                                            className="parchment-input"
+                                            maxLength={40}
+                                            placeholder={`${user.username}'s Table`}
+                                            value={roomName}
+                                            onChange={(e) => setRoomName(e.target.value)}
+                                        />
+                                    </label>
+                                    <div className="play-settings-row">
+                                        <label className="auth-field" style={{ flex: 1 }}>
+                                            <span>Max Players</span>
+                                            <select
+                                                className="parchment-select"
+                                                value={maxPlayers}
+                                                onChange={(e) => setMaxPlayers(Number(e.target.value))}
+                                            >
+                                                <option value={2} disabled={slots.length > 2}>2 Players</option>
+                                                <option value={3} disabled={slots.length > 3}>3 Players</option>
+                                                <option value={4}>4 Players</option>
+                                            </select>
+                                        </label>
+                                        <label className="check-pill" style={{ alignSelf: 'end', minHeight: 40 }}>
+                                            <input
+                                                type="checkbox"
+                                                checked={!isPrivate}
+                                                onChange={(e) => setIsPrivate(!e.target.checked)}
+                                            />
+                                            <span>Public Table</span>
+                                        </label>
+                                    </div>
+                                    <button type="submit" className="btn-emerald full">
+                                        {lobby ? 'Update Table Settings' : 'Open Table'}
+                                    </button>
+                                </form>
+                            ) : (
+                                <p className="muted-ink" style={{ margin: 0 }}>
+                                    Only the party leader can change table visibility and player count.
+                                </p>
+                            )}
+
+                            {!lobby && (
+                                <div className="play-quick-section">
+                                    <div className="panel-header-bar compact">
+                                        <h3 className="section-title" style={{ margin: 0 }}>Quick Matchmaking</h3>
+                                    </div>
+                                    {queueStatus?.inQueue ? (
+                                        <div className="queue-banner">
+                                            <span className="queue-spinner" aria-hidden="true" />
+                                            <div style={{ flex: 1 }}>
+                                                <strong>Searching for {queueStatus.playerCount}P match…</strong>
+                                                <div className="muted-ink">{queueStatus.queueSize} in queue</div>
+                                            </div>
+                                            <button type="button" className="wood-btn sm" onClick={() => hub.invoke('LeaveMatchmaking')}>
+                                                Cancel
+                                            </button>
+                                        </div>
+                                    ) : (
+                                        <div className="play-bot-btns">
+                                            {[2, 3, 4].map((n) => (
+                                                <button
+                                                    key={n}
+                                                    type="button"
+                                                    className="wood-btn sm"
+                                                    onClick={() => hub.invoke('JoinMatchmaking', n)}
+                                                >
+                                                    Quick {n}P
+                                                </button>
+                                            ))}
+                                        </div>
+                                    )}
+                                </div>
+                            )}
+
+                            <div className="play-quick-section">
+                                <button type="button" className="wood-btn sm full" onClick={() => setActiveModal('tables')}>
+                                    Browse Open Public Tables ({publicLobbies.length})
+                                </button>
+                            </div>
+                        </section>
+                    </div>
+                </main>
+            )}
+
+            {/* ===== MODALS ===== */}
+            {activeModal === 'addSlot' && (
+                <div className="modal-backdrop" onClick={() => setActiveModal(null)}>
+                    <div className="modal-card parchment-modal" onClick={(e) => e.stopPropagation()}>
+                        <div className="spread">
+                            <div className="modal-title-row">
+                                <UserPlusIcon size={20} />
+                                <h3>Add to Party</h3>
+                            </div>
+                            <button type="button" className="wood-btn sm" onClick={() => setActiveModal(null)}>Close</button>
+                        </div>
+
+                        <div className="form-stack">
+                            <span className="field-label">Invite a Friend</span>
+                            {friendsData.friends.length === 0 ? (
+                                <div className="lobby-empty-line">
+                                    No friends yet. Open Friends to add someone by username or email.
+                                </div>
+                            ) : (
+                                <div className="rank-list">
+                                    {friendsData.friends.map((f) => {
+                                        const seated = alreadySeatedIds.has(f.userId);
+                                        const invited = pendingIds.has(f.userId);
+                                        return (
+                                            <div key={f.friendshipId} className="rank-row">
+                                                <span className="rank-left">
+                                                    <span className={`online-dot ${f.online ? 'on' : ''}`} />
+                                                    <strong>{f.username}</strong>
+                                                </span>
+                                                <button
+                                                    type="button"
+                                                    className={seated || invited ? 'wood-btn sm' : 'btn-amber sm'}
+                                                    disabled={seated || invited}
+                                                    onClick={() => {
+                                                        handleInviteFriend(f.userId);
+                                                        setActiveModal(null);
+                                                    }}
+                                                >
+                                                    {seated ? 'In Party' : invited ? 'Invited' : 'Invite'}
+                                                </button>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            )}
+                        </div>
+
+                        <div className="form-stack" style={{ paddingTop: '0.5rem', borderTop: '1px solid var(--surface-divider)' }}>
+                            <span className="field-label">Or Add an AI Bot</span>
+                            <div className="play-bot-btns">
+                                {['Easy', 'Medium', 'Hard'].map((tier) => (
+                                    <button
+                                        key={tier}
+                                        type="button"
+                                        className="wood-btn sm"
+                                        onClick={() => {
+                                            handleAddBot(tier);
+                                            setActiveModal(null);
+                                        }}
+                                    >
+                                        + {botTierLabel(tier)}
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
+
+                        {lobby && (
+                            <button type="button" className="wood-btn sm full" onClick={copyInviteLink}>
+                                {copiedLink ? <CheckIcon size={14} /> : <LinkIcon size={14} />}
+                                <span>{copiedLink ? 'Invite Link Copied!' : 'Copy Party Invite Link'}</span>
+                            </button>
                         )}
                     </div>
+                </div>
+            )}
 
-                    {friendsData.outgoing.length > 0 && (
-                        <div className="lobby-section">
-                            <div className="section-title">Sent</div>
-                            {friendsData.outgoing.map((f) => (
-                                <div key={f.friendshipId} className="table-row">
-                                    <span className="muted-ink">{f.username}</span>
-                                    <button type="button" className="wood-btn sm" onClick={() => removeFriend(f.friendshipId)}>Cancel</button>
-                                </div>
-                            ))}
+            {activeModal === 'friends' && (
+                <div className="modal-backdrop" onClick={() => setActiveModal(null)}>
+                    <div className="modal-card parchment-modal hub-modal-md" onClick={(e) => e.stopPropagation()}>
+                        <div className="spread">
+                            <div className="modal-title-row">
+                                <UsersIcon size={20} />
+                                <h3>Friends</h3>
+                            </div>
+                            <button type="button" className="wood-btn sm" onClick={() => setActiveModal(null)}>Close</button>
                         </div>
-                    )}
-                </aside>
-            </div>
+
+                        <form className="row" onSubmit={addFriend} style={{ gap: '0.45rem', flexWrap: 'nowrap' }}>
+                            <input
+                                className="parchment-input"
+                                style={{ flex: 1, minWidth: 0 }}
+                                placeholder="Add by username or email"
+                                value={friendInput}
+                                onChange={(e) => setFriendInput(e.target.value)}
+                                required
+                            />
+                            <button type="submit" className="btn-amber sm">Add</button>
+                        </form>
+                        {friendMsg && <div className="muted-ink">{friendMsg}</div>}
+
+                        {friendsData.incoming.length > 0 && (
+                            <div className="form-stack">
+                                <span className="field-label">Requests ({friendsData.incoming.length})</span>
+                                {friendsData.incoming.map((r) => (
+                                    <div key={r.friendshipId} className="rank-row">
+                                        <strong>{r.username}</strong>
+                                        <span className="row" style={{ gap: '0.35rem' }}>
+                                            <button type="button" className="btn-emerald sm" onClick={() => acceptFriend(r.friendshipId)}>Accept</button>
+                                            <button type="button" className="wood-btn sm" onClick={() => removeFriend(r.friendshipId)}>Ignore</button>
+                                        </span>
+                                    </div>
+                                ))}
+                            </div>
+                        )}
+
+                        <div className="form-stack">
+                            <span className="field-label">Your Friends ({friendsData.friends.length})</span>
+                            {friendsData.friends.length === 0 ? (
+                                <div className="lobby-empty-line">No friends added yet.</div>
+                            ) : (
+                                <div className="rank-list">
+                                    {friendsData.friends.map((f) => {
+                                        const seated = alreadySeatedIds.has(f.userId);
+                                        const invited = pendingIds.has(f.userId);
+                                        return (
+                                            <div key={f.friendshipId} className="rank-row">
+                                                <span className="rank-left">
+                                                    <span className={`online-dot ${f.online ? 'on' : ''}`} />
+                                                    <strong>{f.username}</strong>
+                                                </span>
+                                                <span className="row" style={{ gap: '0.35rem' }}>
+                                                    <button
+                                                        type="button"
+                                                        className={seated || invited ? 'wood-btn sm' : 'btn-amber sm'}
+                                                        disabled={seated || invited}
+                                                        onClick={() => handleInviteFriend(f.userId)}
+                                                    >
+                                                        {seated ? 'In Party' : invited ? 'Invited' : 'Invite'}
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        className="wood-btn sm"
+                                                        onClick={() => removeFriend(f.friendshipId)}
+                                                        title="Remove friend"
+                                                    >
+                                                        ✕
+                                                    </button>
+                                                </span>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            )}
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {activeModal === 'tables' && (
+                <div className="modal-backdrop" onClick={() => setActiveModal(null)}>
+                    <div className="modal-card parchment-modal hub-modal-md" onClick={(e) => e.stopPropagation()}>
+                        <div className="spread">
+                            <div className="modal-title-row">
+                                <PieceIcon type="settlement" color="#c98316" size={20} />
+                                <h3>Open Tables</h3>
+                            </div>
+                            <button type="button" className="wood-btn sm" onClick={() => setActiveModal(null)}>Close</button>
+                        </div>
+
+                        <form className="row" onSubmit={handleJoinByCode} style={{ gap: '0.45rem', flexWrap: 'nowrap' }}>
+                            <input
+                                className="parchment-input"
+                                style={{ flex: 1, minWidth: 0 }}
+                                placeholder="Enter room code"
+                                value={joinCode}
+                                onChange={(e) => setJoinCode(e.target.value)}
+                                required
+                            />
+                            <button type="submit" className="btn-amber sm">Join Code</button>
+                        </form>
+
+                        {publicLobbies.length === 0 ? (
+                            <div className="empty-state">No public tables open right now. Click PLAY to open one!</div>
+                        ) : (
+                            <div className="rank-list">
+                                {publicLobbies.map((room) => (
+                                    <div key={room.lobbyId} className="table-row">
+                                        <div>
+                                            <strong>{room.name}</strong>
+                                            <div className="muted-ink">{room.slots.length}/{room.maxPlayers} players • Code: {room.lobbyId}</div>
+                                        </div>
+                                        <button
+                                            type="button"
+                                            className="btn-amber sm"
+                                            disabled={room.slots.length >= room.maxPlayers || lobby?.lobbyId === room.lobbyId}
+                                            onClick={() => {
+                                                hub.invoke('JoinLobby', room.lobbyId);
+                                                setActiveModal(null);
+                                            }}
+                                        >
+                                            {lobby?.lobbyId === room.lobbyId ? 'Joined' : 'Join'}
+                                        </button>
+                                    </div>
+                                ))}
+                            </div>
+                        )}
+                    </div>
+                </div>
+            )}
+
+            {activeModal === 'profile' && (
+                <div className="modal-backdrop" onClick={() => setActiveModal(null)}>
+                    <div className="modal-card parchment-modal hub-modal-lg" onClick={(e) => e.stopPropagation()}>
+                        <div className="spread">
+                            <div className="modal-title-row">
+                                <ShieldIcon size={20} fill="#f3c64f" />
+                                <h3>Career Profile</h3>
+                            </div>
+                            <button type="button" className="wood-btn sm" onClick={() => setActiveModal(null)}>Close</button>
+                        </div>
+
+                        <div className="profile-hero-top">
+                            <div className="profile-identity">
+                                <div className="profile-avatar" aria-hidden="true">{userInitial}</div>
+                                <div className="profile-identity-text">
+                                    <h2 className="panel-heading">{user.username}</h2>
+                                    <span className="muted-ink">
+                                        {memberSinceLabel ? `Settler since ${memberSinceLabel}` : 'Island Settler'}
+                                    </span>
+                                </div>
+                            </div>
+                            <div className="profile-headline-pills">
+                                <span className="profile-pill"><strong>{stats.wins}</strong> Wins</span>
+                                <span className="profile-pill"><strong>{stats.gamesPlayed}</strong> Matches</span>
+                                <span className={`profile-pill ${stats.currentWinStreak >= 2 ? 'streak-hot' : ''}`}>
+                                    <strong>{stats.currentWinStreak}</strong> Streak
+                                </span>
+                                <span className="profile-pill">Best <strong>{stats.bestWinStreak}</strong></span>
+                            </div>
+                        </div>
+
+                        <div className="career-stats-grid" aria-label="Career Totals">
+                            <div className="career-stat-tile">
+                                <span className="career-stat-icon"><ShieldIcon size={18} fill="#f3c64f" /></span>
+                                <strong className="career-stat-val">{stats.totalVpEarned}</strong>
+                                <span className="career-stat-lbl">Total VP</span>
+                            </div>
+                            <div className="career-stat-tile">
+                                <span className="career-stat-icon"><PieceIcon type="city" color="#c98316" size={18} /></span>
+                                <strong className="career-stat-val">{stats.totalCitiesBuilt}</strong>
+                                <span className="career-stat-lbl">Cities</span>
+                            </div>
+                            <div className="career-stat-tile">
+                                <span className="career-stat-icon"><PieceIcon type="settlement" color="#2e9e63" size={18} /></span>
+                                <strong className="career-stat-val">{stats.totalSettlementsBuilt}</strong>
+                                <span className="career-stat-lbl">Settlements</span>
+                            </div>
+                            <div className="career-stat-tile">
+                                <span className="career-stat-icon"><PieceIcon type="road" color="#b83227" size={18} /></span>
+                                <strong className="career-stat-val">{stats.totalRoadsBuilt}</strong>
+                                <span className="career-stat-lbl">Roads Built</span>
+                            </div>
+                            <div className="career-stat-tile">
+                                <span className="career-stat-icon"><PathIcon size={17} /></span>
+                                <strong className="career-stat-val">{stats.longestRoadAwards}</strong>
+                                <span className="career-stat-lbl">Longest Road</span>
+                            </div>
+                            <div className="career-stat-tile">
+                                <span className="career-stat-icon"><SwordIcon size={17} /></span>
+                                <strong className="career-stat-val">{stats.largestArmyAwards}</strong>
+                                <span className="career-stat-lbl">Largest Force</span>
+                                <span className="career-stat-sub">{stats.totalKnightsPlayed} knights</span>
+                            </div>
+                        </div>
+
+                        <div className="form-stack">
+                            <div className="spread">
+                                <span className="field-label">Match History</span>
+                                <span className="muted-ink">
+                                    {recentMatches.length > 0 ? `Last ${recentMatches.length} matches` : 'Personal log'}
+                                </span>
+                            </div>
+                            {!profileLoaded ? (
+                                <div className="lobby-empty-line">Loading your chronicle…</div>
+                            ) : recentMatches.length === 0 ? (
+                                <div className="lobby-empty-line">Finish a match to start recording your island chronicle.</div>
+                            ) : (
+                                <div className="match-history-list">
+                                    {recentMatches.map((m) => (
+                                        <div key={m.id} className={`match-history-row ${m.won ? 'won' : 'lost'}`}>
+                                            <div className="match-row-top">
+                                                <div className="match-row-left">
+                                                    <span className={`result-pill ${m.won ? 'won' : 'lost'}`}>
+                                                        {m.won ? 'Victory' : 'Defeat'}
+                                                    </span>
+                                                    <span className="match-placement">#{m.placement}</span>
+                                                    <strong className="match-vp">{m.victoryPoints} VP</strong>
+                                                </div>
+                                                <span className="muted-ink match-date">
+                                                    {new Date(m.finishedAtUtc).toLocaleDateString()}
+                                                </span>
+                                            </div>
+                                            <div className="match-row-sub">
+                                                {!m.won && <span>Won by <strong>{m.winnerName}</strong> • </span>}
+                                                <span>{m.playerCount}P • {m.turnCount} turns</span>
+                                            </div>
+                                            <div className="match-chips">
+                                                <span className="match-chip">{m.citiesBuilt} Cities</span>
+                                                <span className="match-chip">{m.settlementsBuilt} Settle</span>
+                                                <span className="match-chip">{m.roadsBuilt} Roads</span>
+                                                {m.hadLongestRoad && <span className="match-chip award">Longest Road</span>}
+                                                {m.hadLargestArmy && <span className="match-chip award">Largest Force</span>}
+                                            </div>
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {activeModal === 'rules' && (
+                <div className="modal-backdrop" onClick={() => setActiveModal(null)}>
+                    <div className="modal-card parchment-modal rules-modal" onClick={(e) => e.stopPropagation()}>
+                        <div className="spread">
+                            <div className="modal-title-row">
+                                <BookIcon size={20} />
+                                <h3>Quick Rules</h3>
+                            </div>
+                            <button type="button" className="wood-btn sm" onClick={() => setActiveModal(null)}>Close</button>
+                        </div>
+
+                        <div className="rules-grid">
+                            <div className="rules-cost-row">
+                                <span className="row" style={{ gap: '0.4rem' }}><PieceIcon type="road" color="#c94030" size={18} /><strong>Road</strong></span>
+                                <span className="rules-icons"><ResourceIcon type="Lumber" size={16} /><ResourceIcon type="Brick" size={16} /></span>
+                            </div>
+                            <div className="rules-cost-row">
+                                <span className="row" style={{ gap: '0.4rem' }}><PieceIcon type="settlement" color="#c94030" size={18} /><strong>Settlement</strong> <em>+1 VP</em></span>
+                                <span className="rules-icons"><ResourceIcon type="Lumber" size={16} /><ResourceIcon type="Brick" size={16} /><ResourceIcon type="Wool" size={16} /><ResourceIcon type="Grain" size={16} /></span>
+                            </div>
+                            <div className="rules-cost-row">
+                                <span className="row" style={{ gap: '0.4rem' }}><PieceIcon type="city" color="#c94030" size={18} /><strong>City</strong> <em>+2 VP</em></span>
+                                <span className="rules-icons"><ResourceIcon type="Grain" size={16} /><ResourceIcon type="Grain" size={16} /><ResourceIcon type="Ore" size={16} /><ResourceIcon type="Ore" size={16} /><ResourceIcon type="Ore" size={16} /></span>
+                            </div>
+                            <div className="rules-cost-row">
+                                <span className="row" style={{ gap: '0.4rem' }}><PieceIcon type="dev" size={18} /><strong>Dev Card</strong></span>
+                                <span className="rules-icons"><ResourceIcon type="Wool" size={16} /><ResourceIcon type="Grain" size={16} /><ResourceIcon type="Ore" size={16} /></span>
+                            </div>
+                        </div>
+
+                        <div className="rules-notes">
+                            <div><strong>Goal:</strong> First player to <strong>10 Victory Points</strong> wins.</div>
+                            <div><strong>Rolling 7:</strong> Anyone with more than 7 cards discards half, then move the Bandit and steal 1 card.</div>
+                            <div><strong>Bonus VP:</strong> Longest Road (5+ connected roads) and Largest Force (3+ knights) each grant <strong>+2 VP</strong>.</div>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {activeModal === 'settings' && (
+                <div className="modal-backdrop" onClick={() => setActiveModal(null)}>
+                    <div className="modal-card parchment-modal hub-modal-lg" onClick={(e) => e.stopPropagation()}>
+                        <div className="spread">
+                            <div className="modal-title-row">
+                                <GearIcon size={20} />
+                                <h3>Settings &amp; Account</h3>
+                            </div>
+                            <button type="button" className="wood-btn sm" onClick={() => setActiveModal(null)}>Close</button>
+                        </div>
+
+                        <div className="form-stack">
+                            <span className="field-label">Appearance</span>
+                            <div className="theme-segmented" role="radiogroup" aria-label="Color theme">
+                                {[
+                                    { id: 'system', label: 'System' },
+                                    { id: 'light', label: 'Light', icon: <SunIcon size={14} /> },
+                                    { id: 'dark', label: 'Dark', icon: <MoonIcon size={14} /> }
+                                ].map((opt) => (
+                                    <button
+                                        key={opt.id}
+                                        type="button"
+                                        role="radio"
+                                        aria-checked={themeMode === opt.id}
+                                        className={`theme-seg-btn ${themeMode === opt.id ? 'active' : ''}`}
+                                        onClick={() => setThemeMode(opt.id)}
+                                    >
+                                        {opt.icon}
+                                        <span>{opt.label}</span>
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
+
+                        <div className="lobby-account-grid">
+                            <form className="form-stack" onSubmit={handleSaveUsername}>
+                                <span className="field-label">Change Username</span>
+                                <div className="account-current-row">
+                                    <span className="muted-ink">Current</span>
+                                    <strong>{user.username}</strong>
+                                </div>
+                                <input
+                                    className="parchment-input"
+                                    placeholder="New username (3-24 chars)"
+                                    value={newUsername}
+                                    onChange={(e) => setNewUsername(e.target.value)}
+                                    required
+                                />
+                                <button type="submit" className="btn-amber full" disabled={usernameBusy}>
+                                    {usernameBusy ? 'Saving…' : 'Save Username'}
+                                </button>
+                                {usernameErr && <div className="banner-err" role="alert">{usernameErr}</div>}
+                                {usernameMsg && <div className="banner-ok" role="status">{usernameMsg}</div>}
+                            </form>
+
+                            <div className="form-stack">
+                                <span className="field-label">Change Password</span>
+                                {pwdStep === 'form' ? (
+                                    <form className="form-stack" onSubmit={handleRequestPasswordCode}>
+                                        <PasswordInput
+                                            placeholder="New password (8+ chars)"
+                                            autoComplete="new-password"
+                                            value={newPassword}
+                                            onChange={(e) => setNewPassword(e.target.value)}
+                                        />
+                                        <PasswordInput
+                                            placeholder="Confirm new password"
+                                            autoComplete="new-password"
+                                            value={confirmPassword}
+                                            onChange={(e) => setConfirmPassword(e.target.value)}
+                                        />
+                                        <button type="submit" className="btn-amber full" disabled={pwdBusy}>
+                                            <KeyIcon size={15} />
+                                            <span>{pwdBusy ? 'Sending Code…' : 'Send Verification Code'}</span>
+                                        </button>
+                                    </form>
+                                ) : (
+                                    <form className="form-stack" onSubmit={handleConfirmPasswordChange}>
+                                        <p className="muted-ink" style={{ margin: 0, textAlign: 'center' }}>
+                                            Enter the 6-digit code sent to <strong>{user.email}</strong>.
+                                        </p>
+                                        <input
+                                            className="parchment-input otp-input"
+                                            placeholder="000000"
+                                            inputMode="numeric"
+                                            autoComplete="one-time-code"
+                                            maxLength={6}
+                                            value={pwdCode}
+                                            onChange={(e) => setPwdCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                                            required
+                                        />
+                                        <button type="submit" className="btn-amber full" disabled={pwdBusy || pwdCode.length < 6}>
+                                            {pwdBusy ? 'Updating…' : 'Confirm Password Change'}
+                                        </button>
+                                        <div className="spread">
+                                            <button type="button" className="wood-btn sm" disabled={pwdBusy} onClick={() => handleRequestPasswordCode(null)}>
+                                                Resend Code
+                                            </button>
+                                            <button type="button" className="wood-btn sm" disabled={pwdBusy} onClick={() => { setPwdStep('form'); setPwdErr(''); setPwdMsg(''); }}>
+                                                Back
+                                            </button>
+                                        </div>
+                                    </form>
+                                )}
+                                {pwdErr && <div className="banner-err" role="alert">{pwdErr}</div>}
+                                {pwdMsg && <div className="banner-ok" role="status">{pwdMsg}</div>}
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            )}
         </div>
     );
 }
