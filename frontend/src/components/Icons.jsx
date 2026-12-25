@@ -6,62 +6,62 @@ export function ResourceIcon({ type, size = 24, className = '' }) {
         case 'Lumber':
             return (
                 <svg {...props}>
-                    <g stroke="#2a1b10" strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round">
-                        <path d="M16 4 L25 16 H20 L27 24 H5 L12 16 H7 Z" fill="#2d7a4f" />
-                        <path d="M16 4 L21 16 H16 Z" fill="#46a36b" opacity="0.55" />
-                        <rect x="13.5" y="24" width="5" height="4.5" rx="1" fill="#7c4a26" />
+                    <g stroke="#1b140d" strokeWidth="1.7" strokeLinejoin="round" strokeLinecap="round">
+                        <path d="M16 3.5 L25.5 16 H20 L27.5 24.5 H4.5 L12 16 H6.5 Z" fill="#34a062" />
+                        <path d="M16 3.5 L21.5 16 H16 Z" fill="#52c482" opacity="0.68" />
+                        <rect x="13.5" y="24.5" width="5" height="4.5" rx="1" fill="#8b542b" />
                     </g>
                 </svg>
             );
         case 'Brick':
             return (
                 <svg {...props}>
-                    <g stroke="#2a1b10" strokeWidth="1.7" strokeLinejoin="round">
-                        <rect x="4" y="17" width="12" height="8" rx="1.2" fill="#c2522d" />
-                        <rect x="16" y="17" width="12" height="8" rx="1.2" fill="#a8401e" />
-                        <rect x="10" y="9" width="12" height="8" rx="1.2" fill="#d96b43" />
-                        <line x1="12" y1="11.5" x2="19.5" y2="11.5" stroke="#f4b195" strokeWidth="1.2" />
+                    <g stroke="#1b140d" strokeWidth="1.65" strokeLinejoin="round">
+                        <rect x="3.5" y="17" width="12.5" height="8.5" rx="1.4" fill="#d95f34" />
+                        <rect x="16" y="17" width="12.5" height="8.5" rx="1.4" fill="#bf4820" />
+                        <rect x="9.5" y="8.5" width="13" height="8.5" rx="1.4" fill="#eb7749" />
+                        <line x1="11.5" y1="11.2" x2="20" y2="11.2" stroke="#ffd2be" strokeWidth="1.4" />
                     </g>
                 </svg>
             );
         case 'Wool':
             return (
                 <svg {...props}>
-                    <g stroke="#2a1b10" strokeWidth="1.7" strokeLinejoin="round">
-                        <circle cx="11" cy="17" r="5" fill="#f8faf5" />
-                        <circle cx="16.5" cy="13" r="5.5" fill="#ffffff" />
-                        <circle cx="22" cy="17" r="4.8" fill="#f0f2ea" />
-                        <circle cx="16" cy="20" r="5.2" fill="#f7f9f2" />
-                        <rect x="11" y="22.5" width="2.4" height="5" rx="1" fill="#4a3728" />
-                        <rect x="19" y="22.5" width="2.4" height="5" rx="1" fill="#4a3728" />
-                        <ellipse cx="9" cy="17.5" rx="3.4" ry="2.9" fill="#4a3728" />
-                        <circle cx="8" cy="16.8" r="0.8" fill="#fff" stroke="none" />
+                    <g stroke="#2d2219" strokeWidth="1.65" strokeLinejoin="round">
+                        <circle cx="11" cy="17" r="5.2" fill="#f8fafc" />
+                        <circle cx="16.5" cy="12.8" r="5.7" fill="#ffffff" />
+                        <circle cx="22.2" cy="17" r="4.9" fill="#eef2f6" />
+                        <circle cx="16" cy="20.2" r="5.3" fill="#ffffff" />
+                        <rect x="11" y="22.5" width="2.6" height="5.2" rx="1" fill="#3a2a1e" />
+                        <rect x="19" y="22.5" width="2.6" height="5.2" rx="1" fill="#3a2a1e" />
+                        <ellipse cx="9" cy="17.5" rx="3.5" ry="3" fill="#3a2a1e" />
+                        <circle cx="8" cy="16.7" r="0.95" fill="#ffffff" stroke="none" />
                     </g>
                 </svg>
             );
         case 'Grain':
             return (
                 <svg {...props}>
-                    <g stroke="#4e340a" strokeWidth="1.5" strokeLinejoin="round" strokeLinecap="round">
-                        <path d="M16 28 Q16 17 16 6" fill="none" stroke="#855806" strokeWidth="2.1" />
-                        <ellipse cx="12.5" cy="10" rx="2.7" ry="4.5" transform="rotate(-32 12.5 10)" fill="#f3c64f" />
-                        <ellipse cx="19.5" cy="10" rx="2.7" ry="4.5" transform="rotate(32 19.5 10)" fill="#e2ae2c" />
-                        <ellipse cx="12" cy="16" rx="2.8" ry="4.6" transform="rotate(-34 12 16)" fill="#f7d368" />
-                        <ellipse cx="20" cy="16" rx="2.8" ry="4.6" transform="rotate(34 20 16)" fill="#e8b634" />
-                        <ellipse cx="12.5" cy="21.5" rx="2.5" ry="4" transform="rotate(-36 12.5 21.5)" fill="#f3c64f" />
-                        <ellipse cx="19.5" cy="21.5" rx="2.5" ry="4" transform="rotate(36 19.5 21.5)" fill="#d8a224" />
-                        <ellipse cx="16" cy="5.5" rx="2.2" ry="3.8" fill="#fae08c" />
+                    <g stroke="#4a3108" strokeWidth="1.45" strokeLinejoin="round" strokeLinecap="round">
+                        <path d="M16 28.5 Q16 17 16 6" fill="none" stroke="#9a6708" strokeWidth="2.2" />
+                        <ellipse cx="12.5" cy="10" rx="2.8" ry="4.6" transform="rotate(-32 12.5 10)" fill="#f7cf4e" />
+                        <ellipse cx="19.5" cy="10" rx="2.8" ry="4.6" transform="rotate(32 19.5 10)" fill="#eab308" />
+                        <ellipse cx="12" cy="16" rx="2.9" ry="4.7" transform="rotate(-34 12 16)" fill="#fde068" />
+                        <ellipse cx="20" cy="16" rx="2.9" ry="4.7" transform="rotate(34 20 16)" fill="#f2bf24" />
+                        <ellipse cx="12.5" cy="21.5" rx="2.6" ry="4.1" transform="rotate(-36 12.5 21.5)" fill="#f7cf4e" />
+                        <ellipse cx="19.5" cy="21.5" rx="2.6" ry="4.1" transform="rotate(36 19.5 21.5)" fill="#e3a914" />
+                        <ellipse cx="16" cy="5.5" rx="2.3" ry="3.9" fill="#fef08a" />
                     </g>
                 </svg>
             );
         case 'Ore':
             return (
                 <svg {...props}>
-                    <g stroke="#222c37" strokeWidth="1.7" strokeLinejoin="round">
-                        <polygon points="16,4 27,13 24,25 8,25 5,13" fill="#687a8f" />
-                        <polygon points="16,4 21,14 16,25 11,14" fill="#95a7bc" />
-                        <polygon points="16,4 27,13 21,14" fill="#bac8d8" />
-                        <polygon points="5,13 11,14 16,25 8,25" fill="#465566" />
+                    <g stroke="#1b2430" strokeWidth="1.65" strokeLinejoin="round">
+                        <polygon points="16,3.5 27.5,13 24.2,25.5 7.8,25.5 4.5,13" fill="#8296ab" />
+                        <polygon points="16,3.5 21.2,14 16,25.5 10.8,14" fill="#a9bdd1" />
+                        <polygon points="16,3.5 27.5,13 21.2,14" fill="#d3e0ec" />
+                        <polygon points="4.5,13 10.8,14 16,25.5 7.8,25.5" fill="#5e7187" />
                     </g>
                 </svg>
             );

@@ -206,4 +206,43 @@ public class BotAiTests
         Assert.True(expertTotalPips > rookieTotalPips,
             $"Expected Expert setup pips ({expertTotalPips}) > Rookie setup pips ({rookieTotalPips}).");
     }
+
+    [Fact]
+    public void ApplyAction_RecordsLastActionTelemetry_WithoutLeakingHiddenDevCards_AndClonesOnProjection()
+    {
+        var s = CreateMainTurnGame(seed: 19, BotDifficulty.Hard);
+        var rng = new Random(19);
+        s.CurrentSeat = 0;
+        var p0 = s.Players[0];
+
+        // 1. Upgrade a settlement to a City -> VpDelta == 1, VertexId set
+        var cityV = CatanEngine.GetValidCityVertices(s, 0)[0];
+        p0.Hand[ResourceType.Grain] = 2;
+        p0.Hand[ResourceType.Ore] = 3;
+        Assert.True(CatanEngine.ApplyAction(s, 0, new GameActionRequest { Type = "BuildCity", VertexId = cityV }, rng).Ok);
+        Assert.NotNull(s.LastAction);
+        Assert.Equal("BuildCity", s.LastAction!.Kind);
+        Assert.Equal(cityV, s.LastAction.VertexId);
+        Assert.Equal(1, s.LastAction.VpDelta);
+        Assert.Contains("City", s.LastAction.Summary);
+
+        // 2. Buy a Dev Card -> VpDelta == 0 and does NOT leak card type (even if VictoryPoint)
+        p0.Hand[ResourceType.Wool] = 1;
+        p0.Hand[ResourceType.Grain] = 1;
+        p0.Hand[ResourceType.Ore] = 1;
+        s.DevDeck.Clear();
+        s.DevDeck.Add(DevCardType.VictoryPoint);
+        Assert.True(CatanEngine.ApplyAction(s, 0, new GameActionRequest { Type = "BuyDevCard" }, rng).Ok);
+        Assert.Equal("BuyDevCard", s.LastAction!.Kind);
+        Assert.Equal(0, s.LastAction.VpDelta);
+        Assert.DoesNotContain("Victory", s.LastAction.Summary, StringComparison.OrdinalIgnoreCase);
+
+        // 3. Projection isolates LastAction from post-projection mutation
+        var view = CatanEngine.ProjectForSeat(s, 1);
+        Assert.NotNull(view.LastAction);
+        var projectedSeq = view.LastAction!.Sequence;
+        s.LastAction.Summary = "MUTATED";
+        Assert.NotEqual("MUTATED", view.LastAction.Summary);
+        Assert.Equal(projectedSeq, view.LastAction.Sequence);
+    }
 }

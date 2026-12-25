@@ -422,11 +422,13 @@ public class GameManager(
                 int sameTurnSteps = 0;
                 int trackedTurn = -1;
                 int trackedSeat = -1;
+                int nextDelayMs = 700;
 
                 while (true)
                 {
-                    await Task.Delay(550);
+                    await Task.Delay(nextDelayMs);
                     bool acted = false;
+                    string? actedType = null;
                     lock (session.SyncRoot)
                     {
                         if (session.State.Phase == GamePhase.GameOver)
@@ -472,6 +474,7 @@ public class GameManager(
                                 if (fallback.Ok)
                                 {
                                     acted = true;
+                                    actedType = "EndTurn";
                                 }
                                 else
                                 {
@@ -488,10 +491,22 @@ public class GameManager(
                         else
                         {
                             acted = true;
+                            actedType = move.Value.Action.Type;
                         }
                     }
                     if (acted)
                     {
+                        nextDelayMs = actedType switch
+                        {
+                            "RollDice" => 1250,
+                            "BuildCity" or "BuildSettlement" or "BuildRoad" or "BuildRoadBuilding"
+                                or "BuyDevCard" or "PlayDevCard" or "MoveRobber" or "Steal"
+                                or "MaritimeTrade" or "ExecuteTrade" => 1350,
+                            "PlaceSetupSettlement" or "PlaceSetupRoad" => 900,
+                            "EndTurn" => 750,
+                            "RespondTrade" or "Discard" => 600,
+                            _ => 800
+                        };
                         await BroadcastGameStateAsync(session);
                         await RecordIfFinishedAsync(session);
                     }

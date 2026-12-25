@@ -198,13 +198,16 @@ export default function HexBoard({
     const [pan, setPan] = useState({ x: 0, y: 0 });
     const [pending, setPending] = useState(null); // { kind: 'vertex'|'city'|'edge'|'hex', id: number }
     const [payoutBadges, setPayoutBadges] = useState([]);
+    const [highlightAction, setHighlightAction] = useState(null);
 
     const pointersRef = useRef(new Map());
     const capturedRef = useRef(new Set());
     const gestureRef = useRef(null);
     const movedRef = useRef(false);
     const lastSeqRef = useRef(game.rollSequence ?? 0);
+    const lastActionSeqRef = useRef(game.lastAction?.sequence ?? 0);
     const payoutTimerRef = useRef(null);
+    const actionTimerRef = useRef(null);
 
     const maxPanForZoom = (z) => Math.max(60, Math.min(320, Math.round(360 - 345 / z) + 80));
     const clampPan = (p, z) => {
@@ -217,10 +220,29 @@ export default function HexBoard({
         setPending(null);
     }, [game.phase, game.currentSeat, buildMode, game.turnNumber]);
 
-    // Clear pending payout timeout on unmount
+    // Clear pending timeouts on unmount
     useEffect(() => () => {
         if (payoutTimerRef.current) clearTimeout(payoutTimerRef.current);
+        if (actionTimerRef.current) clearTimeout(actionTimerRef.current);
     }, []);
+
+    // Highlight newly placed settlement/city/road or moved bandit on the board
+    useEffect(() => {
+        const act = game.lastAction;
+        if (!act || act.sequence <= lastActionSeqRef.current) {
+            if (act) lastActionSeqRef.current = act.sequence;
+            return;
+        }
+        lastActionSeqRef.current = act.sequence;
+        if (act.vertexId == null && act.edgeId == null && act.hexId == null) return;
+
+        if (actionTimerRef.current) clearTimeout(actionTimerRef.current);
+        setHighlightAction(act);
+        actionTimerRef.current = setTimeout(() => {
+            setHighlightAction(null);
+            actionTimerRef.current = null;
+        }, 2600);
+    }, [game.lastAction]);
 
     // Spawn floating resource payout badges on each new dice roll
     useEffect(() => {
@@ -619,19 +641,19 @@ export default function HexBoard({
 
                             {h.numberToken > 0 && (
                                 <g transform={`translate(${h.centerX}, ${h.centerY})`} filter="url(#pieceShadow)">
-                                    <circle r="21" fill="#141c24" stroke={isRolled ? '#fde047' : isHot ? '#f59e0b' : '#cbd5e1'} strokeWidth={isRolled ? 3 : isHot ? 2.5 : 2} />
-                                    <circle r="17.5" fill="none" stroke={isHot ? 'rgba(245,158,11,0.4)' : 'rgba(203,213,225,0.2)'} strokeWidth="1" />
+                                    <circle r="21" fill="var(--chit-bg)" stroke={isRolled ? '#f59e0b' : isHot ? 'var(--chit-hot-border)' : 'var(--chit-border)'} strokeWidth={isRolled ? 3 : isHot ? 2.5 : 2} />
+                                    <circle r="17.5" fill="none" stroke={isHot ? 'var(--chit-hot-ring)' : 'var(--chit-ring)'} strokeWidth="1" />
                                     <text
                                         y="4"
                                         textAnchor="middle"
                                         fontSize={isHot ? '18' : '16.5'}
                                         fontWeight="800"
                                         fontFamily="Plus Jakarta Sans, system-ui, sans-serif"
-                                        fill="#ffffff"
+                                        fill={isHot ? 'var(--chit-hot-text)' : 'var(--chit-text)'}
                                     >
                                         {h.numberToken}
                                     </text>
-                                    <text y="13.5" textAnchor="middle" fontSize="9.5" letterSpacing="1" fill={isHot ? '#fde047' : '#e2e8f0'}>
+                                    <text y="13.5" textAnchor="middle" fontSize="9.5" letterSpacing="1" fill={isHot ? 'var(--chit-hot-text)' : 'var(--chit-pip)'}>
                                         {'•'.repeat(pips)}
                                     </text>
                                 </g>
@@ -761,6 +783,46 @@ export default function HexBoard({
                         </g>
                     );
                 })}
+
+                {/* Recent Move Spatial Highlight (non-blocking) */}
+                {highlightAction && (
+                    <g key={`hl-${highlightAction.sequence}`} pointerEvents="none">
+                        {highlightAction.edgeId != null && game.edges[highlightAction.edgeId] && (() => {
+                            const ed = game.edges[highlightAction.edgeId];
+                            const va = game.vertices[ed.vertexA];
+                            const vb = game.vertices[ed.vertexB];
+                            return (
+                                <line
+                                    x1={va.x}
+                                    y1={va.y}
+                                    x2={vb.x}
+                                    y2={vb.y}
+                                    stroke={highlightAction.playerColor || '#fde047'}
+                                    strokeWidth="18"
+                                    strokeLinecap="round"
+                                    className="recent-edge-glow"
+                                />
+                            );
+                        })()}
+                        {highlightAction.vertexId != null && game.vertices[highlightAction.vertexId] && (() => {
+                            const vt = game.vertices[highlightAction.vertexId];
+                            return (
+                                <g transform={`translate(${vt.x}, ${vt.y})`}>
+                                    <circle r="22" fill="none" stroke="#fde047" strokeWidth="3.2" className="recent-move-ring" />
+                                    <circle r="15" fill="none" stroke={highlightAction.playerColor || '#fde047'} strokeWidth="2.8" className="recent-move-ring delay" />
+                                </g>
+                            );
+                        })()}
+                        {highlightAction.hexId != null && game.hexes[highlightAction.hexId] && (() => {
+                            const hx = game.hexes[highlightAction.hexId];
+                            return (
+                                <g transform={`translate(${hx.centerX}, ${hx.centerY})`}>
+                                    <circle r="30" fill="none" stroke="#f59e0b" strokeWidth="3.5" className="recent-move-ring" />
+                                </g>
+                            );
+                        })()}
+                    </g>
+                )}
 
                 {/* Floating Resource Payout Badges */}
                 {payoutBadges.length > 0 && (

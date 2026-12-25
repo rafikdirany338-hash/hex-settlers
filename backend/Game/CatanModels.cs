@@ -112,6 +112,20 @@ public class TradeOffer
     public Dictionary<int, bool?> Responses { get; set; } = new(); // null=pending, true=accept, false=reject
 }
 
+public class GameActionEvent
+{
+    public int Sequence { get; set; }
+    public int Seat { get; set; }
+    public string PlayerName { get; set; } = "";
+    public string PlayerColor { get; set; } = "";
+    public string Kind { get; set; } = "";
+    public string Summary { get; set; } = "";
+    public int? VertexId { get; set; }
+    public int? EdgeId { get; set; }
+    public int? HexId { get; set; }
+    public int VpDelta { get; set; }
+}
+
 public class GameState
 {
     public string GameId { get; set; } = "";
@@ -155,6 +169,8 @@ public class GameState
 
     public int NextTradeOfferId { get; set; } = 1;
     public List<TradeOffer> ActiveTrades { get; set; } = [];
+    public int ActionSequence { get; set; }
+    public GameActionEvent? LastAction { get; set; }
     public List<string> Logs { get; set; } = [];
 
     public void AddLog(string msg)
@@ -233,6 +249,7 @@ public class ClientGameView
     public int? LargestArmySeat { get; set; }
     public int? WinnerSeat { get; set; }
     public List<TradeOffer> ActiveTrades { get; set; } = [];
+    public GameActionEvent? LastAction { get; set; }
     public List<string> Logs { get; set; } = [];
     public List<int> ValidVertexIds { get; set; } = [];
     public List<int> ValidEdgeIds { get; set; } = [];

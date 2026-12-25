@@ -85,7 +85,11 @@ export default function GameView({ game, hub, chat, onLeave, onError }) {
     const lastSeenChatLenRef = useRef(chat.length);
     const [acting, setActing] = useState(false);
     const [handPops, setHandPops] = useState(null);
+    const [actionFeed, setActionFeed] = useState(null);
+    const [vpPop, setVpPop] = useState(null);
+    const [dicePop, setDicePop] = useState(false);
     const lastSeqRef = useRef(game.rollSequence || 0);
+    const lastActionSeqRef = useRef(game.lastAction?.sequence || 0);
 
     const me = game.players.find((p) => p.seat === game.mySeat);
     const isViewingChat = drawerOpen && tab === 'log';
@@ -139,18 +143,49 @@ export default function GameView({ game, hub, chat, onLeave, onError }) {
             return;
         }
         lastSeqRef.current = seq;
+        setDicePop(true);
+        const diceTimer = setTimeout(() => setDicePop(false), 650);
         const gains = {};
         (game.lastPayouts || []).forEach((p) => {
             if (p.seat === game.mySeat && p.amount > 0) {
                 gains[p.resource] = (gains[p.resource] || 0) + p.amount;
             }
         });
+        let popTimer;
         if (Object.keys(gains).length > 0) {
             setHandPops({ seq, gains });
-            const timer = setTimeout(() => setHandPops((cur) => (cur?.seq === seq ? null : cur)), 1900);
-            return () => clearTimeout(timer);
+            popTimer = setTimeout(() => setHandPops((cur) => (cur?.seq === seq ? null : cur)), 1900);
         }
+        return () => {
+            clearTimeout(diceTimer);
+            if (popTimer) clearTimeout(popTimer);
+        };
     }, [game.rollSequence, game.lastPayouts, game.mySeat]);
+
+    // Show non-blocking Move Feed pill and VP gain flash whenever any player acts
+    useEffect(() => {
+        const la = game.lastAction;
+        if (!la || la.sequence <= lastActionSeqRef.current) {
+            if (la) lastActionSeqRef.current = la.sequence;
+            return;
+        }
+        lastActionSeqRef.current = la.sequence;
+
+        let feedTimer;
+        let vpTimer;
+        if (la.kind !== 'EndTurn') {
+            setActionFeed(la);
+            feedTimer = setTimeout(() => setActionFeed((cur) => (cur?.sequence === la.sequence ? null : cur)), 3200);
+        }
+        if (la.vpDelta > 0) {
+            setVpPop({ sequence: la.sequence, seat: la.seat, delta: la.vpDelta });
+            vpTimer = setTimeout(() => setVpPop((cur) => (cur?.sequence === la.sequence ? null : cur)), 2700);
+        }
+        return () => {
+            if (feedTimer) clearTimeout(feedTimer);
+            if (vpTimer) clearTimeout(vpTimer);
+        };
+    }, [game.lastAction]);
 
     function toggleMobilePreview() {
         setPreviewMobile((prev) => {
@@ -471,7 +506,7 @@ export default function GameView({ game, hub, chat, onLeave, onError }) {
                 </div>
 
                 {/* Center Dice Tray */}
-                <div className="dice-tray">
+                <div className={`dice-tray ${dicePop ? 'dice-pop' : ''}`}>
                     {game.lastDie1 > 0 ? (
                         <>
                             <DieFace value={game.lastDie1} size={28} hot={lastSum === 7} />
@@ -525,8 +560,18 @@ export default function GameView({ game, hub, chat, onLeave, onError }) {
                         const hasLR = game.longestRoadSeat === p.seat;
                         const hasLA = game.largestArmySeat === p.seat;
                         const vp = p.privateVp ?? p.publicVp;
+                        const hasVpPop = vpPop && vpPop.seat === p.seat;
                         return (
-                            <div key={p.seat} className={`player-banner ${active ? 'active-turn' : ''}`} style={{ '--p-col': p.color }}>
+                            <div
+                                key={p.seat}
+                                className={`player-banner ${active ? 'active-turn' : ''} ${hasVpPop ? 'vp-flash' : ''}`}
+                                style={{ '--p-col': p.color, position: 'relative' }}
+                            >
+                                {hasVpPop && (
+                                    <span key={`vppop-${vpPop.sequence}`} className="vp-gain-pop">
+                                        +{vpPop.delta} VP
+                                    </span>
+                                )}
                                 <div className="player-banner-accent" />
                                 <div className="player-banner-main">
                                     <div className="player-banner-top">
@@ -564,6 +609,18 @@ export default function GameView({ game, hub, chat, onLeave, onError }) {
 
                 {/* Center Ocean & Illustrated 2D Hex Board */}
                 <main className="board-stage">
+                    {actionFeed && (
+                        <div
+                            key={`feed-${actionFeed.sequence}`}
+                            className={`move-feed-pill ${actionFeed.vpDelta > 0 ? 'vp-event' : ''}`}
+                            role="status"
+                            aria-live="polite"
+                        >
+                            <span className="color-dot" style={{ background: actionFeed.playerColor }} />
+                            <strong>{actionFeed.playerName}</strong>
+                            <span>{actionFeed.summary}</span>
+                        </div>
+                    )}
                     {game.activeTrades.length > 0 && (
                         <div className="floating-trades">
                             {game.activeTrades.map((t) => {

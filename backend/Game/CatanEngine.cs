@@ -166,34 +166,124 @@ public static class CatanEngine
         if (s.Phase == GamePhase.GameOver)
             return new(false, "Game is already over.");
 
+        int vpBefore = GetPublicVp(s, actorSeat);
+        int? lrBefore = s.LongestRoadSeat;
+        int? laBefore = s.LargestArmySeat;
+
+        ActionResult result;
         // Actions allowed outside CurrentSeat turn
         if (req.Type == "Discard")
-            return HandleDiscard(s, actorSeat, req.Resources);
-        if (req.Type == "RespondTrade")
-            return HandleRespondTrade(s, actorSeat, req.OfferId ?? -1, req.Accept ?? false);
-
-        if (actorSeat != s.CurrentSeat)
-            return new(false, "Not your turn.");
-
-        return req.Type switch
         {
-            "PlaceSetupSettlement" => HandleSetupSettlement(s, actorSeat, req.VertexId ?? -1),
-            "PlaceSetupRoad" => HandleSetupRoad(s, actorSeat, req.EdgeId ?? -1),
-            "RollDice" => HandleRollDice(s, actorSeat, rng),
-            "MoveRobber" => HandleMoveRobber(s, actorSeat, req.HexId ?? -1, rng),
-            "Steal" => HandleSteal(s, actorSeat, req.TargetSeat ?? -1, rng),
-            "BuildRoad" => HandleBuildRoad(s, actorSeat, req.EdgeId ?? -1, free: false),
-            "BuildRoadBuilding" => HandleBuildRoad(s, actorSeat, req.EdgeId ?? -1, free: true),
-            "BuildSettlement" => HandleBuildSettlement(s, actorSeat, req.VertexId ?? -1),
-            "BuildCity" => HandleBuildCity(s, actorSeat, req.VertexId ?? -1),
-            "BuyDevCard" => HandleBuyDevCard(s, actorSeat),
-            "PlayDevCard" => HandlePlayDevCard(s, actorSeat, req),
-            "MaritimeTrade" => HandleMaritimeTrade(s, actorSeat, req.GiveResource, req.ReceiveResource),
-            "OfferTrade" => HandleOfferTrade(s, actorSeat, req.Give, req.Want),
-            "ExecuteTrade" => HandleExecuteTrade(s, actorSeat, req.OfferId ?? -1, req.TargetSeat ?? -1),
-            "CancelTrade" => HandleCancelTrade(s, actorSeat, req.OfferId ?? -1),
-            "EndTurn" => HandleEndTurn(s, actorSeat),
-            _ => new(false, $"Unknown action '{req.Type}'.")
+            result = HandleDiscard(s, actorSeat, req.Resources);
+        }
+        else if (req.Type == "RespondTrade")
+        {
+            result = HandleRespondTrade(s, actorSeat, req.OfferId ?? -1, req.Accept ?? false);
+        }
+        else if (actorSeat != s.CurrentSeat)
+        {
+            return new(false, "Not your turn.");
+        }
+        else
+        {
+            result = req.Type switch
+            {
+                "PlaceSetupSettlement" => HandleSetupSettlement(s, actorSeat, req.VertexId ?? -1),
+                "PlaceSetupRoad" => HandleSetupRoad(s, actorSeat, req.EdgeId ?? -1),
+                "RollDice" => HandleRollDice(s, actorSeat, rng),
+                "MoveRobber" => HandleMoveRobber(s, actorSeat, req.HexId ?? -1, rng),
+                "Steal" => HandleSteal(s, actorSeat, req.TargetSeat ?? -1, rng),
+                "BuildRoad" => HandleBuildRoad(s, actorSeat, req.EdgeId ?? -1, free: false),
+                "BuildRoadBuilding" => HandleBuildRoad(s, actorSeat, req.EdgeId ?? -1, free: true),
+                "BuildSettlement" => HandleBuildSettlement(s, actorSeat, req.VertexId ?? -1),
+                "BuildCity" => HandleBuildCity(s, actorSeat, req.VertexId ?? -1),
+                "BuyDevCard" => HandleBuyDevCard(s, actorSeat),
+                "PlayDevCard" => HandlePlayDevCard(s, actorSeat, req),
+                "MaritimeTrade" => HandleMaritimeTrade(s, actorSeat, req.GiveResource, req.ReceiveResource),
+                "OfferTrade" => HandleOfferTrade(s, actorSeat, req.Give, req.Want),
+                "ExecuteTrade" => HandleExecuteTrade(s, actorSeat, req.OfferId ?? -1, req.TargetSeat ?? -1),
+                "CancelTrade" => HandleCancelTrade(s, actorSeat, req.OfferId ?? -1),
+                "EndTurn" => HandleEndTurn(s, actorSeat),
+                _ => new(false, $"Unknown action '{req.Type}'.")
+            };
+        }
+
+        if (result.Ok)
+            RecordLastAction(s, actorSeat, req, vpBefore, lrBefore, laBefore);
+
+        return result;
+    }
+
+    private static void RecordLastAction(
+        GameState s,
+        int actorSeat,
+        GameActionRequest req,
+        int vpBefore,
+        int? lrBefore,
+        int? laBefore)
+    {
+        var actor = s.Players[actorSeat];
+        int vpDelta = Math.Max(0, GetPublicVp(s, actorSeat) - vpBefore);
+        bool claimedLR = s.LongestRoadSeat == actorSeat && lrBefore != actorSeat;
+        bool claimedLA = s.LargestArmySeat == actorSeat && laBefore != actorSeat;
+
+        string targetName = req.TargetSeat is >= 0 && req.TargetSeat < s.Players.Count
+            ? s.Players[req.TargetSeat.Value].Name
+            : "a rival";
+
+        string summary = req.Type switch
+        {
+            "PlaceSetupSettlement" => "placed a starting Settlement (+1 VP)",
+            "PlaceSetupRoad" => "placed a starting Road",
+            "RollDice" => (s.LastDie1 + s.LastDie2) == 7
+                ? "rolled 7 — Bandit!"
+                : $"rolled {s.LastDie1 + s.LastDie2}",
+            "MoveRobber" => "moved the Bandit",
+            "Steal" => $"stole 1 card from {targetName}",
+            "Discard" => $"discarded {req.Resources?.Values.Sum() ?? 0} cards",
+            "BuildRoad" => "built a Road",
+            "BuildRoadBuilding" => "placed a free Road",
+            "BuildSettlement" => "built a Settlement (+1 VP)",
+            "BuildCity" => "upgraded a City (+1 VP)",
+            "BuyDevCard" => "bought a Development Card",
+            "PlayDevCard" => req.DevCard switch
+            {
+                DevCardType.Knight => "played a Knight",
+                DevCardType.RoadBuilding => "played Road Crew",
+                DevCardType.YearOfPlenty => "played Harvest Boon",
+                DevCardType.Monopoly => $"claimed all {req.Resource1}",
+                _ => "played a Development Card"
+            },
+            "MaritimeTrade" => $"traded {req.GiveResource} → {req.ReceiveResource} with Bank",
+            "OfferTrade" => "posted a trade offer",
+            "RespondTrade" => req.Accept == true ? "accepted a trade" : "declined a trade",
+            "ExecuteTrade" => $"traded with {targetName}",
+            "CancelTrade" => "canceled a trade offer",
+            "EndTurn" => "ended their turn",
+            _ => req.Type
+        };
+
+        if (claimedLR)
+            summary += " & claimed Longest Road (+2 VP)!";
+        if (claimedLA)
+            summary += " & claimed Largest Force (+2 VP)!";
+
+        int? vertexId = req.Type is "PlaceSetupSettlement" or "BuildSettlement" or "BuildCity" ? req.VertexId : null;
+        int? edgeId = req.Type is "PlaceSetupRoad" or "BuildRoad" or "BuildRoadBuilding" ? req.EdgeId : null;
+        int? hexId = req.Type is "MoveRobber" ? req.HexId : null;
+
+        s.LastAction = new GameActionEvent
+        {
+            Sequence = ++s.ActionSequence,
+            Seat = actorSeat,
+            PlayerName = actor.Name,
+            PlayerColor = actor.Color,
+            Kind = req.Type,
+            Summary = summary,
+            VertexId = vertexId,
+            EdgeId = edgeId,
+            HexId = hexId,
+            VpDelta = vpDelta
         };
     }
 
@@ -968,6 +1058,19 @@ public static class CatanEngine
                 Want = new Dictionary<ResourceType, int>(t.Want),
                 Responses = new Dictionary<int, bool?>(t.Responses)
             }).ToList(),
+            LastAction = s.LastAction == null ? null : new GameActionEvent
+            {
+                Sequence = s.LastAction.Sequence,
+                Seat = s.LastAction.Seat,
+                PlayerName = s.LastAction.PlayerName,
+                PlayerColor = s.LastAction.PlayerColor,
+                Kind = s.LastAction.Kind,
+                Summary = s.LastAction.Summary,
+                VertexId = s.LastAction.VertexId,
+                EdgeId = s.LastAction.EdgeId,
+                HexId = s.LastAction.HexId,
+                VpDelta = s.LastAction.VpDelta
+            },
             Logs = [.. s.Logs],
             ValidVertexIds = validVertices,
             ValidEdgeIds = validEdges,
