@@ -8,8 +8,7 @@ import {
     playResourceGain,
     playYourTurn,
     playTradePing,
-    playChatPing,
-    playVictory
+    playChatPing
 } from '../sound.js';
 import HexBoard from './HexBoard.jsx';
 import {
@@ -31,7 +30,8 @@ import {
     VolumeOnIcon,
     VolumeOffIcon,
     HelpIcon,
-    ClockIcon
+    ClockIcon,
+    TrophyIcon
 } from './Icons.jsx';
 
 const EMPTY_RES = () => ({ Lumber: 0, Brick: 0, Wool: 0, Grain: 0, Ore: 0 });
@@ -80,7 +80,7 @@ function isNarrowViewport() {
     return typeof window !== 'undefined' && window.innerWidth <= 960;
 }
 
-export default function GameView({ game, hub, chat, onLeave, onRematch, onError }) {
+export default function GameView({ game, hub, chat, onLeave, onRematch, onError, onShowScoreboard }) {
     const [tab, setTab] = useState('trade'); // trade | dev | log
     const [isViewportMobile, setIsViewportMobile] = useState(() => isNarrowViewport());
     const [previewMobile, setPreviewMobile] = useState(false);
@@ -229,7 +229,7 @@ export default function GameView({ game, hub, chat, onLeave, onRematch, onError 
         return () => clearInterval(id);
     }, [game.turnDeadlineUtc, game.phase]);
 
-    // Turn start chime, trade ping & victory fanfare
+    // Turn start chime & trade ping
     useEffect(() => {
         if (game.currentSeat !== lastSeatRef.current) {
             lastSeatRef.current = game.currentSeat;
@@ -249,9 +249,6 @@ export default function GameView({ game, hub, chat, onLeave, onRematch, onError 
     }, [game.activeTrades, game.mySeat]);
 
     useEffect(() => {
-        if (game.phase === 'GameOver' && lastPhaseRef.current !== 'GameOver') {
-            playVictory();
-        }
         lastPhaseRef.current = game.phase;
     }, [game.phase]);
 
@@ -725,6 +722,26 @@ export default function GameView({ game, hub, chat, onLeave, onRematch, onError 
 
                 {/* Center Ocean & Illustrated 2D Hex Board */}
                 <main className="board-stage">
+                    {game.phase === 'GameOver' && onShowScoreboard && (
+                        <div className="final-board-bar" role="status">
+                            <span className="final-board-label">
+                                <TrophyIcon size={15} />
+                                <span>
+                                    Final Board — <strong>{game.players.find((p) => p.seat === game.winnerSeat)?.name}</strong> Won
+                                </span>
+                            </span>
+                            <div className="final-board-actions">
+                                <button type="button" className="btn-amber sm" onClick={onShowScoreboard}>
+                                    Back to Scoreboard
+                                </button>
+                                {onRematch && (
+                                    <button type="button" className="wood-btn sm" onClick={onRematch}>
+                                        Play Again
+                                    </button>
+                                )}
+                            </div>
+                        </div>
+                    )}
                     {actionFeed && (
                         <div
                             key={`feed-${actionFeed.sequence}`}
@@ -1062,61 +1079,6 @@ export default function GameView({ game, hub, chat, onLeave, onRematch, onError 
                             <div><strong>Awards:</strong> Longest Road (5+ connected roads) = <strong>+2 VP</strong>. Largest Force (3+ Knights) = <strong>+2 VP</strong>.</div>
                             <div><strong>Bandit (7):</strong> Anyone holding more than 7 cards discards half. Move the Bandit to block a tile and steal 1 card.</div>
                             <div><strong>Trading:</strong> Bank swaps are 4:1 (3:1 or 2:1 at harbors). Player trades can be accepted, countered, or declined.</div>
-                        </div>
-                    </div>
-                </div>
-            )}
-
-            {/* Game Over Victory Modal */}
-            {game.phase === 'GameOver' && (
-                <div className="modal-backdrop">
-                    <div className="modal-card parchment-modal victory-modal">
-                        <div className="victory-crown">
-                            <CrownIcon size={44} />
-                        </div>
-                        <h2 style={{ margin: 0, textAlign: 'center', fontFamily: 'Cinzel, Georgia, serif' }}>
-                            {game.players.find((p) => p.seat === game.winnerSeat)?.name} Wins!
-                        </h2>
-                        <div className="podium-list">
-                            {[...game.players]
-                                .sort((a, b) => (b.privateVp ?? b.publicVp) - (a.privateVp ?? a.publicVp))
-                                .map((p, idx) => {
-                                    const hasLR = game.longestRoadSeat === p.seat;
-                                    const hasLA = game.largestArmySeat === p.seat;
-                                    const vpCards = p.vpCardCount ?? 0;
-                                    return (
-                                        <div key={p.seat} className={`podium-row podium-col ${idx === 0 ? 'winner' : ''}`}>
-                                            <div className="spread" style={{ width: '100%' }}>
-                                                <span className="row">
-                                                    <span className="rank-num">#{idx + 1}</span>
-                                                    <span className="color-dot lg" style={{ background: p.color }} />
-                                                    <strong>{p.name}</strong>
-                                                </span>
-                                                <span className="vp-badge">
-                                                    <ShieldIcon size={15} fill="#f3c64f" />
-                                                    <span>{p.privateVp ?? p.publicVp} VP</span>
-                                                </span>
-                                            </div>
-                                            <div className="podium-breakdown">
-                                                <span>{p.settlementCount ?? 0} Settle</span>
-                                                <span>{p.cityCount ?? 0} City ({(p.cityCount ?? 0) * 2})</span>
-                                                {hasLR && <span className="award-chip">Longest Road +2</span>}
-                                                {hasLA && <span className="award-chip">Largest Force +2</span>}
-                                                {vpCards > 0 && <span className="award-chip">Honor +{vpCards}</span>}
-                                            </div>
-                                        </div>
-                                    );
-                                })}
-                        </div>
-                        <div className="victory-actions">
-                            {onRematch && (
-                                <button type="button" className="btn-amber" style={{ flex: 1 }} onClick={onRematch}>
-                                    Play Again
-                                </button>
-                            )}
-                            <button type="button" className="wood-btn" style={{ flex: 1 }} onClick={onLeave}>
-                                Return to Lobby
-                            </button>
                         </div>
                     </div>
                 </div>

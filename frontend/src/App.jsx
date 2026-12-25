@@ -3,6 +3,7 @@ import { apiFetch, createHubConnection, setAuthToken, clearAuthToken } from './a
 import AuthView from './components/AuthView.jsx';
 import LobbyView from './components/LobbyView.jsx';
 import GameView from './components/GameView.jsx';
+import ScoreboardView from './components/ScoreboardView.jsx';
 import { CrestLogo, RefreshIcon, LogOutIcon } from './components/Icons.jsx';
 
 function isAuthError(err) {
@@ -25,9 +26,11 @@ export default function App() {
     const [friendsData, setFriendsData] = useState({ friends: [], incoming: [], outgoing: [] });
     const [invite, setInvite] = useState(null);
     const [game, setGame] = useState(null);
+    const [inspectBoard, setInspectBoard] = useState(false);
     const [chat, setChat] = useState([]);
     const [toast, setToast] = useState('');
     const pendingJoinRef = useRef('');
+    const lastGameIdRef = useRef(null);
 
     // Capture ?join=LOBBY_CODE from shareable invite links
     useEffect(() => {
@@ -116,6 +119,10 @@ export default function App() {
                 conn.on('PresenceChanged', () => refreshFriends());
                 conn.on('ChatMessage', (msg) => setChat((prev) => [...prev.slice(-60), msg]));
                 conn.on('GameStateUpdated', (view) => {
+                    if (!view || view.phase !== 'GameOver' || view.gameId !== lastGameIdRef.current) {
+                        setInspectBoard(false);
+                    }
+                    lastGameIdRef.current = view?.gameId ?? null;
                     setGame(view);
                     if (view) {
                         setInvite(null);
@@ -223,6 +230,8 @@ export default function App() {
         apiFetch('/api/auth/logout', { method: 'POST' }).catch(() => { /* ignore */ });
         setUser(null);
         setGame(null);
+        setInspectBoard(false);
+        lastGameIdRef.current = null;
         setLobby(null);
         setChat([]);
         setInvite(null);
@@ -232,6 +241,22 @@ export default function App() {
         if (hub) hub.stop().catch(() => {});
         setHub(null);
     }
+
+    const handleRematch = useCallback(() => {
+        if (!game || !hub) return;
+        setChat([]);
+        setInspectBoard(false);
+        hub.invoke('RematchGame', game.gameId).catch((err) => showToast(err?.message || 'Unable to start rematch.'));
+    }, [game, hub, showToast]);
+
+    const handleLeaveGame = useCallback(() => {
+        if (game && hub) hub.invoke('LeaveActiveGame', game.gameId);
+        setGame(null);
+        setInspectBoard(false);
+        lastGameIdRef.current = null;
+        setChat([]);
+        apiFetch('/api/auth/me').then(setUser).catch(() => {});
+    }, [game, hub]);
 
     if (!authChecked) {
         return (
@@ -324,17 +349,24 @@ export default function App() {
             )}
 
             {game ? (
-                <GameView
-                    game={game}
-                    hub={hub}
-                    chat={chat}
-                    onError={showToast}
-                    onRematch={() => {
-                        setChat([]);
-                        hub.invoke('RematchGame', game.gameId).catch((err) => showToast(err?.message || 'Unable to start rematch.'));
-                    }}
-                    onLeave={() => { hub.invoke('LeaveActiveGame', game.gameId); setGame(null); setChat([]); apiFetch('/api/auth/me').then(setUser).catch(() => {}); }}
-                />
+                game.phase === 'GameOver' && !inspectBoard ? (
+                    <ScoreboardView
+                        game={game}
+                        onRematch={handleRematch}
+                        onLeave={handleLeaveGame}
+                        onViewBoard={() => setInspectBoard(true)}
+                    />
+                ) : (
+                    <GameView
+                        game={game}
+                        hub={hub}
+                        chat={chat}
+                        onError={showToast}
+                        onRematch={handleRematch}
+                        onLeave={handleLeaveGame}
+                        onShowScoreboard={game.phase === 'GameOver' ? () => setInspectBoard(false) : null}
+                    />
+                )
             ) : (
                 <LobbyView
                     user={user}

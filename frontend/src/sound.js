@@ -112,7 +112,16 @@ export function playChatPing() {
 export function playVictory() {
     tone(523.25, 0.18, 'triangle', 0.085, 0.0);
     tone(659.25, 0.18, 'triangle', 0.085, 0.11);
-    tone(783.99, 0.2, 'triangle', 0.085, 0.22);
-    tone(1046.5, 0.42, 'triangle', 0.09, 0.34);
-    haptic([25, 40, 35]);
+    tone(783.99, 0.22, 'triangle', 0.085, 0.22);
+    tone(1046.5, 0.48, 'triangle', 0.095, 0.34);
+    tone(1318.5, 0.52, 'sine', 0.045, 0.38);
+    tone(523.25, 0.46, 'sine', 0.04, 0.34);
+    haptic([25, 40, 35, 30, 50]);
+}
+
+export function playDefeat() {
+    tone(329.63, 0.2, 'triangle', 0.065, 0.0);
+    tone(293.66, 0.2, 'triangle', 0.06, 0.16);
+    tone(261.63, 0.38, 'triangle', 0.055, 0.32);
+    haptic(18);
 }
