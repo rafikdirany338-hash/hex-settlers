@@ -9,6 +9,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<PasswordResetRequest> PasswordResetRequests => Set<PasswordResetRequest>();
     public DbSet<Friendship> Friendships => Set<Friendship>();
     public DbSet<MatchRecord> MatchRecords => Set<MatchRecord>();
+    public DbSet<UserMatchEntry> UserMatchEntries => Set<UserMatchEntry>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -35,5 +36,10 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             .HasOne<User>().WithMany().HasForeignKey(f => f.RequesterId).OnDelete(DeleteBehavior.Restrict);
         modelBuilder.Entity<Friendship>()
             .HasOne<User>().WithMany().HasForeignKey(f => f.AddresseeId).OnDelete(DeleteBehavior.Restrict);
+
+        modelBuilder.Entity<UserMatchEntry>()
+            .HasIndex(e => new { e.UserId, e.FinishedAtUtc });
+        modelBuilder.Entity<UserMatchEntry>()
+            .HasOne<User>().WithMany().HasForeignKey(e => e.UserId).OnDelete(DeleteBehavior.Cascade);
     }
 }

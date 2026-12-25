@@ -11,6 +11,15 @@ public class User
     public string SecurityStamp { get; set; } = Guid.NewGuid().ToString("N");
     public int Wins { get; set; }
     public int GamesPlayed { get; set; }
+    public int CurrentWinStreak { get; set; }
+    public int BestWinStreak { get; set; }
+    public int TotalVpEarned { get; set; }
+    public int TotalSettlementsBuilt { get; set; }
+    public int TotalCitiesBuilt { get; set; }
+    public int TotalRoadsBuilt { get; set; }
+    public int TotalKnightsPlayed { get; set; }
+    public int LongestRoadAwards { get; set; }
+    public int LargestArmyAwards { get; set; }
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
 }
 
@@ -57,5 +66,25 @@ public class MatchRecord
     public int? WinnerUserId { get; set; }
     public string WinnerName { get; set; } = "";
     public int PlayerCount { get; set; }
+    public DateTime FinishedAtUtc { get; set; } = DateTime.UtcNow;
+}
+
+public class UserMatchEntry
+{
+    public int Id { get; set; }
+    public int UserId { get; set; }
+    public string GameId { get; set; } = "";
+    public bool Won { get; set; }
+    public int Placement { get; set; }
+    public int VictoryPoints { get; set; }
+    public string WinnerName { get; set; } = "";
+    public int PlayerCount { get; set; }
+    public int TurnCount { get; set; }
+    public int SettlementsBuilt { get; set; }
+    public int CitiesBuilt { get; set; }
+    public int RoadsBuilt { get; set; }
+    public int KnightsPlayed { get; set; }
+    public bool HadLongestRoad { get; set; }
+    public bool HadLargestArmy { get; set; }
     public DateTime FinishedAtUtc { get; set; } = DateTime.UtcNow;
 }

@@ -764,13 +764,27 @@ public class GameManager(
         });
     }
 
+    private sealed record ParticipantMatchSnapshot(
+        int UserId,
+        bool Won,
+        int Placement,
+        int Vp,
+        int Settlements,
+        int Cities,
+        int RoadsBuilt,
+        int KnightsPlayed,
+        bool HadLongestRoad,
+        bool HadLargestArmy
+    );
+
     private async Task RecordIfFinishedAsync(GameSession session)
     {
         int? winnerSeat;
         string gameId, winnerName;
         int? winnerUserId;
-        int count;
+        int count, turnCount;
         List<int> participantIds;
+        List<ParticipantMatchSnapshot> snapshots;
 
         lock (session.SyncRoot)
         {
@@ -783,7 +797,43 @@ public class GameManager(
             winnerName = w.Name;
             winnerUserId = w.UserId;
             count = session.State.Players.Count;
-            participantIds = session.State.Players.Where(p => p.UserId != null).Select(p => p.UserId!.Value).ToList();
+            turnCount = session.State.TurnNumber;
+
+            var ranked = session.State.Players
+                .Select(p => new
+                {
+                    Player = p,
+                    Vp = CatanEngine.GetTotalVp(session.State, p.Seat),
+                    Settlements = session.State.Vertices.Count(v => v.OwnerSeat == p.Seat && !v.IsCity),
+                    Cities = session.State.Vertices.Count(v => v.OwnerSeat == p.Seat && v.IsCity)
+                })
+                .OrderByDescending(x => x.Player.Seat == winnerSeat)
+                .ThenByDescending(x => x.Vp)
+                .ThenByDescending(x => x.Cities)
+                .ThenByDescending(x => x.Settlements)
+                .ThenByDescending(x => x.Player.LongestRoadLength)
+                .ToList();
+
+            snapshots = [];
+            for (int i = 0; i < ranked.Count; i++)
+            {
+                var item = ranked[i];
+                var p = item.Player;
+                if (p.UserId == null) continue;
+                snapshots.Add(new ParticipantMatchSnapshot(
+                    UserId: p.UserId.Value,
+                    Won: p.Seat == winnerSeat,
+                    Placement: i + 1,
+                    Vp: item.Vp,
+                    Settlements: item.Settlements,
+                    Cities: item.Cities,
+                    RoadsBuilt: Math.Max(0, 15 - p.RemainingRoads),
+                    KnightsPlayed: p.PlayedKnights,
+                    HadLongestRoad: session.State.LongestRoadSeat == p.Seat,
+                    HadLargestArmy: session.State.LargestArmySeat == p.Seat
+                ));
+            }
+            participantIds = snapshots.Select(s => s.UserId).ToList();
         }
 
         foreach (var uid in participantIds)
@@ -802,19 +852,57 @@ public class GameManager(
 
         using var scope = scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var encryptedWinnerName = crypto.Encrypt(winnerName);
         db.MatchRecords.Add(new MatchRecord
         {
             GameId = gameId,
             WinnerUserId = winnerUserId,
-            WinnerName = crypto.Encrypt(winnerName),
+            WinnerName = encryptedWinnerName,
             PlayerCount = count
         });
 
         var users = await db.Users.Where(u => participantIds.Contains(u.Id)).ToListAsync();
+        var byUserId = snapshots.ToDictionary(s => s.UserId);
         foreach (var u in users)
         {
+            if (!byUserId.TryGetValue(u.Id, out var snap)) continue;
             u.GamesPlayed++;
-            if (u.Id == winnerUserId) u.Wins++;
+            if (snap.Won)
+            {
+                u.Wins++;
+                u.CurrentWinStreak++;
+                if (u.CurrentWinStreak > u.BestWinStreak)
+                    u.BestWinStreak = u.CurrentWinStreak;
+            }
+            else
+            {
+                u.CurrentWinStreak = 0;
+            }
+            u.TotalVpEarned += snap.Vp;
+            u.TotalSettlementsBuilt += snap.Settlements;
+            u.TotalCitiesBuilt += snap.Cities;
+            u.TotalRoadsBuilt += snap.RoadsBuilt;
+            u.TotalKnightsPlayed += snap.KnightsPlayed;
+            if (snap.HadLongestRoad) u.LongestRoadAwards++;
+            if (snap.HadLargestArmy) u.LargestArmyAwards++;
+
+            db.UserMatchEntries.Add(new UserMatchEntry
+            {
+                UserId = u.Id,
+                GameId = gameId,
+                Won = snap.Won,
+                Placement = snap.Placement,
+                VictoryPoints = snap.Vp,
+                WinnerName = encryptedWinnerName,
+                PlayerCount = count,
+                TurnCount = turnCount,
+                SettlementsBuilt = snap.Settlements,
+                CitiesBuilt = snap.Cities,
+                RoadsBuilt = snap.RoadsBuilt,
+                KnightsPlayed = snap.KnightsPlayed,
+                HadLongestRoad = snap.HadLongestRoad,
+                HadLargestArmy = snap.HadLargestArmy
+            });
         }
         await db.SaveChangesAsync();
     }

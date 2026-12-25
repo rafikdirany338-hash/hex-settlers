@@ -10,7 +10,9 @@ import {
     EyeIcon,
     EyeOffIcon,
     LinkIcon,
-    TrophyIcon
+    ShieldIcon,
+    PathIcon,
+    SwordIcon
 } from './Icons.jsx';
 
 function botTierLabel(diff) {
@@ -55,15 +57,14 @@ export default function LobbyView({
     const [botDiff, setBotDiff] = useState('Medium');
     const [friendInput, setFriendInput] = useState('');
     const [friendMsg, setFriendMsg] = useState('');
-    const [mobileTab, setMobileTab] = useState('play'); // play | friends | ranks | account
-    const [desktopTab, setDesktopTab] = useState('hall'); // hall | ranks | account
+    const [mobileTab, setMobileTab] = useState('play'); // play | friends | profile | account
+    const [desktopTab, setDesktopTab] = useState('hall'); // hall | profile | account
     const [copiedCode, setCopiedCode] = useState(false);
     const [copiedLink, setCopiedLink] = useState(false);
 
-    // Leaderboard & Recent Matches
-    const [leaders, setLeaders] = useState([]);
-    const [matches, setMatches] = useState([]);
-    const [ranksLoaded, setRanksLoaded] = useState(false);
+    // Career Profile & Match History
+    const [profile, setProfile] = useState(null);
+    const [profileLoaded, setProfileLoaded] = useState(false);
 
     // Account: Change Username state
     const [newUsername, setNewUsername] = useState(user.username || '');
@@ -81,15 +82,13 @@ export default function LobbyView({
     const [pwdMsg, setPwdMsg] = useState('');
 
     useEffect(() => {
-        if (desktopTab === 'ranks' || mobileTab === 'ranks') {
-            Promise.all([
-                apiFetch('/api/leaderboard').catch(() => []),
-                apiFetch('/api/matches').catch(() => [])
-            ]).then(([lb, mr]) => {
-                setLeaders(Array.isArray(lb) ? lb : []);
-                setMatches(Array.isArray(mr) ? mr : []);
-                setRanksLoaded(true);
-            });
+        if (desktopTab === 'profile' || mobileTab === 'profile') {
+            apiFetch('/api/profile')
+                .then((data) => {
+                    if (data && typeof data === 'object') setProfile(data);
+                })
+                .catch(() => {})
+                .finally(() => setProfileLoaded(true));
         }
     }, [desktopTab, mobileTab]);
 
@@ -219,60 +218,172 @@ export default function LobbyView({
 
     const incomingCount = friendsData.incoming.length;
 
-    const ranksPanel = (
-        <div className="lobby-account-grid">
-            <section className="parchment-panel">
-                <div className="panel-header-bar compact">
-                    <h2 className="panel-heading sm">Leaderboard</h2>
-                    <span className="muted-ink">Top players by wins</span>
-                </div>
-                {!ranksLoaded ? (
-                    <div className="lobby-empty-line">Loading rankings…</div>
-                ) : leaders.length === 0 ? (
-                    <div className="lobby-empty-line">Finish a match to appear on the leaderboard.</div>
-                ) : (
-                    <div className="rank-list">
-                        {leaders.map((p, idx) => (
-                            <div key={p.id} className={`rank-row ${p.id === user.id ? 'is-me' : ''}`}>
-                                <span className="rank-left">
-                                    <span className="rank-pos">#{idx + 1}</span>
-                                    <strong>{p.username}</strong>
-                                </span>
-                                <span className="rank-stats">
-                                    <strong>{p.wins}W</strong>
-                                    <span className="muted-ink">{p.gamesPlayed}G</span>
-                                </span>
-                            </div>
-                        ))}
+    const stats = profile?.stats || {
+        wins: user.wins ?? 0,
+        gamesPlayed: user.gamesPlayed ?? 0,
+        currentWinStreak: 0,
+        bestWinStreak: 0,
+        totalVpEarned: 0,
+        totalSettlementsBuilt: 0,
+        totalCitiesBuilt: 0,
+        totalRoadsBuilt: 0,
+        totalKnightsPlayed: 0,
+        longestRoadAwards: 0,
+        largestArmyAwards: 0,
+        memberSinceUtc: null
+    };
+    const recentMatches = Array.isArray(profile?.recentMatches) ? profile.recentMatches : [];
+    const friendsRanking = Array.isArray(profile?.friendsRanking) ? profile.friendsRanking : [];
+    const userInitial = (user.username || '?').trim().charAt(0).toUpperCase();
+    const memberSinceLabel = stats.memberSinceUtc
+        ? new Date(stats.memberSinceUtc).toLocaleDateString(undefined, { month: 'short', year: 'numeric' })
+        : null;
+
+    const profilePanel = (
+        <div className="profile-stack">
+            <section className="parchment-panel profile-hero-card">
+                <div className="profile-hero-top">
+                    <div className="profile-identity">
+                        <div className="profile-avatar" aria-hidden="true">{userInitial}</div>
+                        <div className="profile-identity-text">
+                            <h2 className="panel-heading">{user.username}</h2>
+                            <span className="muted-ink">
+                                {memberSinceLabel ? `Settler since ${memberSinceLabel}` : 'Island Settler'}
+                            </span>
+                        </div>
                     </div>
-                )}
+                    <div className="profile-headline-pills">
+                        <span className="profile-pill"><strong>{stats.wins}</strong> Wins</span>
+                        <span className="profile-pill"><strong>{stats.gamesPlayed}</strong> Matches</span>
+                        <span className={`profile-pill ${stats.currentWinStreak >= 2 ? 'streak-hot' : ''}`}>
+                            <strong>{stats.currentWinStreak}</strong> Streak
+                        </span>
+                        <span className="profile-pill">Best <strong>{stats.bestWinStreak}</strong></span>
+                    </div>
+                </div>
+
+                <div className="career-stats-grid" aria-label="Career Totals">
+                    <div className="career-stat-tile">
+                        <span className="career-stat-icon"><ShieldIcon size={18} fill="#f3c64f" /></span>
+                        <strong className="career-stat-val">{stats.totalVpEarned}</strong>
+                        <span className="career-stat-lbl">Total VP</span>
+                    </div>
+                    <div className="career-stat-tile">
+                        <span className="career-stat-icon"><PieceIcon type="city" color="#c98316" size={18} /></span>
+                        <strong className="career-stat-val">{stats.totalCitiesBuilt}</strong>
+                        <span className="career-stat-lbl">Cities</span>
+                    </div>
+                    <div className="career-stat-tile">
+                        <span className="career-stat-icon"><PieceIcon type="settlement" color="#2e9e63" size={18} /></span>
+                        <strong className="career-stat-val">{stats.totalSettlementsBuilt}</strong>
+                        <span className="career-stat-lbl">Settlements</span>
+                    </div>
+                    <div className="career-stat-tile">
+                        <span className="career-stat-icon"><PieceIcon type="road" color="#b83227" size={18} /></span>
+                        <strong className="career-stat-val">{stats.totalRoadsBuilt}</strong>
+                        <span className="career-stat-lbl">Roads Built</span>
+                    </div>
+                    <div className="career-stat-tile">
+                        <span className="career-stat-icon"><PathIcon size={17} /></span>
+                        <strong className="career-stat-val">{stats.longestRoadAwards}</strong>
+                        <span className="career-stat-lbl">Longest Road</span>
+                    </div>
+                    <div className="career-stat-tile">
+                        <span className="career-stat-icon"><SwordIcon size={17} /></span>
+                        <strong className="career-stat-val">{stats.largestArmyAwards}</strong>
+                        <span className="career-stat-lbl">Largest Force</span>
+                        <span className="career-stat-sub">{stats.totalKnightsPlayed} knights</span>
+                    </div>
+                </div>
             </section>
 
-            <section className="parchment-panel">
-                <div className="panel-header-bar compact">
-                    <h2 className="panel-heading sm">Recent Matches</h2>
-                    <span className="muted-ink">Last {matches.length} games</span>
-                </div>
-                {!ranksLoaded ? (
-                    <div className="lobby-empty-line">Loading match history…</div>
-                ) : matches.length === 0 ? (
-                    <div className="lobby-empty-line">No completed matches yet.</div>
-                ) : (
-                    <div className="rank-list">
-                        {matches.map((m) => (
-                            <div key={m.id} className="rank-row">
-                                <span className="rank-left">
-                                    <CrownIcon size={13} />
-                                    <strong>{m.winnerName}</strong>
-                                </span>
-                                <span className="muted-ink">
-                                    {m.playerCount}P • {new Date(m.finishedAtUtc).toLocaleDateString()}
-                                </span>
-                            </div>
-                        ))}
+            <div className="lobby-account-grid">
+                <section className="parchment-panel">
+                    <div className="panel-header-bar compact">
+                        <h2 className="panel-heading sm">Match History</h2>
+                        <span className="muted-ink">
+                            {recentMatches.length > 0 ? `Last ${recentMatches.length} matches` : 'Personal log'}
+                        </span>
                     </div>
-                )}
-            </section>
+                    {!profileLoaded ? (
+                        <div className="lobby-empty-line">Loading your chronicle…</div>
+                    ) : recentMatches.length === 0 ? (
+                        <div className="lobby-empty-line">
+                            Finish a match to start recording your island chronicle.
+                        </div>
+                    ) : (
+                        <div className="match-history-list">
+                            {recentMatches.map((m) => (
+                                <div key={m.id} className={`match-history-row ${m.won ? 'won' : 'lost'}`}>
+                                    <div className="match-row-top">
+                                        <div className="match-row-left">
+                                            <span className={`result-pill ${m.won ? 'won' : 'lost'}`}>
+                                                {m.won ? 'Victory' : 'Defeat'}
+                                            </span>
+                                            <span className="match-placement">#{m.placement}</span>
+                                            <strong className="match-vp">{m.victoryPoints} VP</strong>
+                                        </div>
+                                        <span className="muted-ink match-date">
+                                            {new Date(m.finishedAtUtc).toLocaleDateString()}
+                                        </span>
+                                    </div>
+                                    <div className="match-row-sub">
+                                        {!m.won && <span>Won by <strong>{m.winnerName}</strong> • </span>}
+                                        <span>{m.playerCount}P • {m.turnCount} turns</span>
+                                    </div>
+                                    <div className="match-chips">
+                                        <span className="match-chip">{m.citiesBuilt} Cities</span>
+                                        <span className="match-chip">{m.settlementsBuilt} Settle</span>
+                                        <span className="match-chip">{m.roadsBuilt} Roads</span>
+                                        {m.hadLongestRoad && (
+                                            <span className="match-chip award">Longest Road</span>
+                                        )}
+                                        {m.hadLargestArmy && (
+                                            <span className="match-chip award">Largest Force</span>
+                                        )}
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+                    )}
+                </section>
+
+                <section className="parchment-panel">
+                    <div className="panel-header-bar compact">
+                        <h2 className="panel-heading sm">Friends Circle</h2>
+                        <span className="muted-ink">You &amp; your friends</span>
+                    </div>
+                    {!profileLoaded ? (
+                        <div className="lobby-empty-line">Loading friends circle…</div>
+                    ) : (
+                        <>
+                            <div className="rank-list">
+                                {friendsRanking.map((p, idx) => (
+                                    <div key={p.id} className={`rank-row ${p.isMe ? 'is-me' : ''}`}>
+                                        <span className="rank-left">
+                                            <span className="rank-pos">#{idx + 1}</span>
+                                            <strong>{p.username}</strong>
+                                            {p.isMe && <span className="you-tag">You</span>}
+                                        </span>
+                                        <span className="rank-stats">
+                                            <strong>{p.wins}W</strong>
+                                            <span className="muted-ink">{p.gamesPlayed}G</span>
+                                            {p.bestWinStreak >= 2 && (
+                                                <span className="match-chip award">Best {p.bestWinStreak}</span>
+                                            )}
+                                        </span>
+                                    </div>
+                                ))}
+                            </div>
+                            {friendsRanking.length <= 1 && (
+                                <div className="lobby-empty-line" style={{ marginTop: '0.5rem' }}>
+                                    Add friends to compare your island records.
+                                </div>
+                            )}
+                        </>
+                    )}
+                </section>
+            </div>
         </div>
     );
 
@@ -399,12 +510,12 @@ export default function LobbyView({
                 <button
                     type="button"
                     role="tab"
-                    aria-selected={desktopTab === 'ranks'}
-                    className={desktopTab === 'ranks' ? 'active' : ''}
-                    onClick={() => setDesktopTab('ranks')}
+                    aria-selected={desktopTab === 'profile'}
+                    className={desktopTab === 'profile' ? 'active' : ''}
+                    onClick={() => setDesktopTab('profile')}
                 >
-                    <TrophyIcon size={15} />
-                    <span>Ranks</span>
+                    <ShieldIcon size={15} fill={desktopTab === 'profile' ? '#f2cf70' : '#94a3b8'} />
+                    <span>Profile</span>
                 </button>
                 <button
                     type="button"
@@ -442,11 +553,11 @@ export default function LobbyView({
                 <button
                     type="button"
                     role="tab"
-                    aria-selected={mobileTab === 'ranks'}
-                    className={mobileTab === 'ranks' ? 'active' : ''}
-                    onClick={() => setMobileTab('ranks')}
+                    aria-selected={mobileTab === 'profile'}
+                    className={mobileTab === 'profile' ? 'active' : ''}
+                    onClick={() => setMobileTab('profile')}
                 >
-                    <span>Ranks</span>
+                    <span>Profile</span>
                 </button>
                 <button
                     type="button"
@@ -459,9 +570,9 @@ export default function LobbyView({
                 </button>
             </div>
 
-            {desktopTab === 'ranks' && <div className="lobby-desktop-account">{ranksPanel}</div>}
+            {desktopTab === 'profile' && <div className="lobby-desktop-account">{profilePanel}</div>}
             {desktopTab === 'account' && <div className="lobby-desktop-account">{accountPanel}</div>}
-            {mobileTab === 'ranks' && <div className="lobby-mobile-account">{ranksPanel}</div>}
+            {mobileTab === 'profile' && <div className="lobby-mobile-account">{profilePanel}</div>}
             {mobileTab === 'account' && <div className="lobby-mobile-account">{accountPanel}</div>}
 
             <div className={`lobby-container desktop-tab-${desktopTab} mobile-tab-${mobileTab}`}>

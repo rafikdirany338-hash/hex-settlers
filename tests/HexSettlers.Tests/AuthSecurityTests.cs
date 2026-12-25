@@ -207,6 +207,41 @@ public class AuthSecurityTests
             });
             await db.SaveChangesAsync();
             Assert.Equal(1, await db.PasswordResetRequests.CountAsync());
+
+            // New Users career columns and UserMatchEntries table exist and support CRUD
+            user.CurrentWinStreak = 2;
+            user.BestWinStreak = 3;
+            user.TotalVpEarned = 28;
+            user.TotalSettlementsBuilt = 9;
+            user.TotalCitiesBuilt = 4;
+            user.TotalRoadsBuilt = 21;
+            user.TotalKnightsPlayed = 5;
+            user.LongestRoadAwards = 1;
+            user.LargestArmyAwards = 1;
+
+            db.UserMatchEntries.Add(new UserMatchEntry
+            {
+                UserId = user.Id,
+                GameId = "game-profile-test",
+                Won = true,
+                Placement = 1,
+                VictoryPoints = 10,
+                WinnerName = crypto.Encrypt("Alice"),
+                PlayerCount = 4,
+                TurnCount = 19,
+                SettlementsBuilt = 3,
+                CitiesBuilt = 2,
+                RoadsBuilt = 8,
+                KnightsPlayed = 3,
+                HadLongestRoad = true,
+                HadLargestArmy = true
+            });
+            await db.SaveChangesAsync();
+
+            var entry = await db.UserMatchEntries.SingleAsync();
+            Assert.True(entry.Won);
+            Assert.Equal(10, entry.VictoryPoints);
+            Assert.Equal("Alice", crypto.Decrypt(entry.WinnerName));
         }
     }
 

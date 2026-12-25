@@ -34,6 +34,24 @@ public static class DatabaseSchemaMigrator
             await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "Users" ADD COLUMN "UsernameHash" TEXT NOT NULL DEFAULT '';""", ct);
         if (!userCols.Contains("SecurityStamp"))
             await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "Users" ADD COLUMN "SecurityStamp" TEXT NOT NULL DEFAULT '';""", ct);
+        if (!userCols.Contains("CurrentWinStreak"))
+            await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "Users" ADD COLUMN "CurrentWinStreak" INTEGER NOT NULL DEFAULT 0;""", ct);
+        if (!userCols.Contains("BestWinStreak"))
+            await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "Users" ADD COLUMN "BestWinStreak" INTEGER NOT NULL DEFAULT 0;""", ct);
+        if (!userCols.Contains("TotalVpEarned"))
+            await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "Users" ADD COLUMN "TotalVpEarned" INTEGER NOT NULL DEFAULT 0;""", ct);
+        if (!userCols.Contains("TotalSettlementsBuilt"))
+            await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "Users" ADD COLUMN "TotalSettlementsBuilt" INTEGER NOT NULL DEFAULT 0;""", ct);
+        if (!userCols.Contains("TotalCitiesBuilt"))
+            await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "Users" ADD COLUMN "TotalCitiesBuilt" INTEGER NOT NULL DEFAULT 0;""", ct);
+        if (!userCols.Contains("TotalRoadsBuilt"))
+            await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "Users" ADD COLUMN "TotalRoadsBuilt" INTEGER NOT NULL DEFAULT 0;""", ct);
+        if (!userCols.Contains("TotalKnightsPlayed"))
+            await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "Users" ADD COLUMN "TotalKnightsPlayed" INTEGER NOT NULL DEFAULT 0;""", ct);
+        if (!userCols.Contains("LongestRoadAwards"))
+            await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "Users" ADD COLUMN "LongestRoadAwards" INTEGER NOT NULL DEFAULT 0;""", ct);
+        if (!userCols.Contains("LargestArmyAwards"))
+            await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "Users" ADD COLUMN "LargestArmyAwards" INTEGER NOT NULL DEFAULT 0;""", ct);
 
         var pendingCols = await GetSqliteColumnsAsync(db, "PendingRegistrations", ct);
         if (!pendingCols.Contains("EmailHash"))
@@ -54,6 +72,28 @@ public static class DatabaseSchemaMigrator
             );
             """, ct);
 
+        await db.Database.ExecuteSqlRawAsync("""
+            CREATE TABLE IF NOT EXISTS "UserMatchEntries" (
+                "Id" INTEGER NOT NULL CONSTRAINT "PK_UserMatchEntries" PRIMARY KEY AUTOINCREMENT,
+                "UserId" INTEGER NOT NULL,
+                "GameId" TEXT NOT NULL,
+                "Won" INTEGER NOT NULL,
+                "Placement" INTEGER NOT NULL,
+                "VictoryPoints" INTEGER NOT NULL,
+                "WinnerName" TEXT NOT NULL,
+                "PlayerCount" INTEGER NOT NULL,
+                "TurnCount" INTEGER NOT NULL,
+                "SettlementsBuilt" INTEGER NOT NULL,
+                "CitiesBuilt" INTEGER NOT NULL,
+                "RoadsBuilt" INTEGER NOT NULL,
+                "KnightsPlayed" INTEGER NOT NULL,
+                "HadLongestRoad" INTEGER NOT NULL,
+                "HadLargestArmy" INTEGER NOT NULL,
+                "FinishedAtUtc" TEXT NOT NULL,
+                CONSTRAINT "FK_UserMatchEntries_Users_UserId" FOREIGN KEY ("UserId") REFERENCES "Users" ("Id") ON DELETE CASCADE
+            );
+            """, ct);
+
         // Clean up legacy MatchRecords column without triggering error logs on fresh SQLite DBs
         var matchCols = await GetSqliteColumnsAsync(db, "MatchRecords", ct);
         if (matchCols.Contains("WasTwoPlayerVariant"))
@@ -71,6 +111,15 @@ public static class DatabaseSchemaMigrator
         await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "Users" ADD COLUMN IF NOT EXISTS "EmailHash" text NOT NULL DEFAULT '';""", ct);
         await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "Users" ADD COLUMN IF NOT EXISTS "UsernameHash" text NOT NULL DEFAULT '';""", ct);
         await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "Users" ADD COLUMN IF NOT EXISTS "SecurityStamp" text NOT NULL DEFAULT '';""", ct);
+        await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "Users" ADD COLUMN IF NOT EXISTS "CurrentWinStreak" integer NOT NULL DEFAULT 0;""", ct);
+        await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "Users" ADD COLUMN IF NOT EXISTS "BestWinStreak" integer NOT NULL DEFAULT 0;""", ct);
+        await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "Users" ADD COLUMN IF NOT EXISTS "TotalVpEarned" integer NOT NULL DEFAULT 0;""", ct);
+        await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "Users" ADD COLUMN IF NOT EXISTS "TotalSettlementsBuilt" integer NOT NULL DEFAULT 0;""", ct);
+        await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "Users" ADD COLUMN IF NOT EXISTS "TotalCitiesBuilt" integer NOT NULL DEFAULT 0;""", ct);
+        await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "Users" ADD COLUMN IF NOT EXISTS "TotalRoadsBuilt" integer NOT NULL DEFAULT 0;""", ct);
+        await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "Users" ADD COLUMN IF NOT EXISTS "TotalKnightsPlayed" integer NOT NULL DEFAULT 0;""", ct);
+        await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "Users" ADD COLUMN IF NOT EXISTS "LongestRoadAwards" integer NOT NULL DEFAULT 0;""", ct);
+        await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "Users" ADD COLUMN IF NOT EXISTS "LargestArmyAwards" integer NOT NULL DEFAULT 0;""", ct);
 
         await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "PendingRegistrations" ADD COLUMN IF NOT EXISTS "EmailHash" text NOT NULL DEFAULT '';""", ct);
         await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "PendingRegistrations" ADD COLUMN IF NOT EXISTS "UsernameHash" text NOT NULL DEFAULT '';""", ct);
@@ -84,6 +133,27 @@ public static class DatabaseSchemaMigrator
                 "ExpiresAtUtc" timestamp with time zone NOT NULL,
                 "Attempts" integer NOT NULL,
                 "LastSentAtUtc" timestamp with time zone NOT NULL
+            );
+            """, ct);
+
+        await db.Database.ExecuteSqlRawAsync("""
+            CREATE TABLE IF NOT EXISTS "UserMatchEntries" (
+                "Id" integer GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+                "UserId" integer NOT NULL REFERENCES "Users"("Id") ON DELETE CASCADE,
+                "GameId" text NOT NULL,
+                "Won" boolean NOT NULL,
+                "Placement" integer NOT NULL,
+                "VictoryPoints" integer NOT NULL,
+                "WinnerName" text NOT NULL,
+                "PlayerCount" integer NOT NULL,
+                "TurnCount" integer NOT NULL,
+                "SettlementsBuilt" integer NOT NULL,
+                "CitiesBuilt" integer NOT NULL,
+                "RoadsBuilt" integer NOT NULL,
+                "KnightsPlayed" integer NOT NULL,
+                "HadLongestRoad" boolean NOT NULL,
+                "HadLargestArmy" boolean NOT NULL,
+                "FinishedAtUtc" timestamp with time zone NOT NULL
             );
             """, ct);
 
@@ -195,5 +265,6 @@ public static class DatabaseSchemaMigrator
         await db.Database.ExecuteSqlRawAsync("""CREATE UNIQUE INDEX IF NOT EXISTS "IX_PendingRegistrations_UsernameHash" ON "PendingRegistrations" ("UsernameHash");""", ct);
         await db.Database.ExecuteSqlRawAsync("""CREATE UNIQUE INDEX IF NOT EXISTS "IX_PasswordResetRequests_UserId" ON "PasswordResetRequests" ("UserId");""", ct);
         await db.Database.ExecuteSqlRawAsync("""CREATE INDEX IF NOT EXISTS "IX_PasswordResetRequests_EmailHash" ON "PasswordResetRequests" ("EmailHash");""", ct);
+        await db.Database.ExecuteSqlRawAsync("""CREATE INDEX IF NOT EXISTS "IX_UserMatchEntries_UserId_FinishedAtUtc" ON "UserMatchEntries" ("UserId", "FinishedAtUtc");""", ct);
     }
 }

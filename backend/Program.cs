@@ -1019,6 +1019,76 @@ app.MapGet("/api/matches", async (AppDbContext db, IPiiCryptoService crypto) =>
     });
 }).RequireAuthorization();
 
+app.MapGet("/api/profile", async (ClaimsPrincipal cp, AppDbContext db, IPiiCryptoService crypto) =>
+{
+    int myId = int.Parse(cp.FindFirstValue(ClaimTypes.NameIdentifier)!);
+    var me = await db.Users.FindAsync(myId);
+    if (me == null) return Results.Unauthorized();
+
+    var recentRows = await db.UserMatchEntries
+        .Where(e => e.UserId == myId)
+        .OrderByDescending(e => e.FinishedAtUtc)
+        .Take(15)
+        .ToListAsync();
+
+    var friendIds = await db.Friendships
+        .Where(f => f.Status == FriendshipStatus.Accepted && (f.RequesterId == myId || f.AddresseeId == myId))
+        .Select(f => f.RequesterId == myId ? f.AddresseeId : f.RequesterId)
+        .ToListAsync();
+
+    var circleUsers = await db.Users
+        .Where(u => u.Id == myId || friendIds.Contains(u.Id))
+        .OrderByDescending(u => u.Wins)
+        .ThenBy(u => u.GamesPlayed)
+        .ToListAsync();
+
+    return Results.Ok(new
+    {
+        stats = new
+        {
+            me.Wins,
+            me.GamesPlayed,
+            me.CurrentWinStreak,
+            me.BestWinStreak,
+            me.TotalVpEarned,
+            me.TotalSettlementsBuilt,
+            me.TotalCitiesBuilt,
+            me.TotalRoadsBuilt,
+            me.TotalKnightsPlayed,
+            me.LongestRoadAwards,
+            me.LargestArmyAwards,
+            MemberSinceUtc = me.CreatedAtUtc
+        },
+        recentMatches = recentRows.Select(m => new
+        {
+            m.Id,
+            m.GameId,
+            m.Won,
+            m.Placement,
+            m.VictoryPoints,
+            WinnerName = crypto.Decrypt(m.WinnerName),
+            m.PlayerCount,
+            m.TurnCount,
+            m.SettlementsBuilt,
+            m.CitiesBuilt,
+            m.RoadsBuilt,
+            m.KnightsPlayed,
+            m.HadLongestRoad,
+            m.HadLargestArmy,
+            m.FinishedAtUtc
+        }),
+        friendsRanking = circleUsers.Select(u => new
+        {
+            u.Id,
+            Username = crypto.Decrypt(u.Username),
+            u.Wins,
+            u.GamesPlayed,
+            u.BestWinStreak,
+            IsMe = u.Id == myId
+        })
+    });
+}).RequireAuthorization();
+
 app.MapGet("/api/leaderboard", async (AppDbContext db, IPiiCryptoService crypto) =>
 {
     var rows = await db.Users
