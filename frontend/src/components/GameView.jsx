@@ -1,5 +1,16 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { RESOURCES, RES_META, DEV_META, BUILD_COSTS, canAfford, sumResources } from '../api.js';
+import {
+    isMuted,
+    toggleMute,
+    playDiceRoll,
+    playBuild,
+    playResourceGain,
+    playYourTurn,
+    playTradePing,
+    playChatPing,
+    playVictory
+} from '../sound.js';
 import HexBoard from './HexBoard.jsx';
 import {
     ResourceIcon,
@@ -16,7 +27,11 @@ import {
     DesktopIcon,
     MobileIcon,
     PanelIcon,
-    LogOutIcon
+    LogOutIcon,
+    VolumeOnIcon,
+    VolumeOffIcon,
+    HelpIcon,
+    ClockIcon
 } from './Icons.jsx';
 
 const EMPTY_RES = () => ({ Lumber: 0, Brick: 0, Wool: 0, Grain: 0, Ore: 0 });
@@ -65,7 +80,7 @@ function isNarrowViewport() {
     return typeof window !== 'undefined' && window.innerWidth <= 960;
 }
 
-export default function GameView({ game, hub, chat, onLeave, onError }) {
+export default function GameView({ game, hub, chat, onLeave, onRematch, onError }) {
     const [tab, setTab] = useState('trade'); // trade | dev | log
     const [isViewportMobile, setIsViewportMobile] = useState(() => isNarrowViewport());
     const [previewMobile, setPreviewMobile] = useState(false);
@@ -88,8 +103,14 @@ export default function GameView({ game, hub, chat, onLeave, onError }) {
     const [actionFeed, setActionFeed] = useState(null);
     const [vpPop, setVpPop] = useState(null);
     const [dicePop, setDicePop] = useState(false);
+    const [muted, setMutedState] = useState(() => isMuted());
+    const [showRules, setShowRules] = useState(false);
+    const [secondsLeft, setSecondsLeft] = useState(null);
     const lastSeqRef = useRef(game.rollSequence || 0);
     const lastActionSeqRef = useRef(game.lastAction?.sequence || 0);
+    const lastSeatRef = useRef(game.currentSeat);
+    const lastTradeIdsRef = useRef(new Set((game.activeTrades || []).map((t) => t.id)));
+    const lastPhaseRef = useRef(game.phase);
 
     const me = game.players.find((p) => p.seat === game.mySeat);
     const isViewingChat = drawerOpen && tab === 'log';
@@ -109,6 +130,7 @@ export default function GameView({ game, hub, chat, onLeave, onError }) {
             const newMsgs = chat.slice(lastSeenChatLenRef.current);
             if (newMsgs.some((m) => !me?.name || m.from !== me.name)) {
                 setHasUnreadChat(true);
+                playChatPing();
             }
             lastSeenChatLenRef.current = chat.length;
         }
@@ -144,6 +166,7 @@ export default function GameView({ game, hub, chat, onLeave, onError }) {
         }
         lastSeqRef.current = seq;
         setDicePop(true);
+        playDiceRoll();
         const diceTimer = setTimeout(() => setDicePop(false), 650);
         const gains = {};
         (game.lastPayouts || []).forEach((p) => {
@@ -153,6 +176,7 @@ export default function GameView({ game, hub, chat, onLeave, onError }) {
         });
         let popTimer;
         if (Object.keys(gains).length > 0) {
+            playResourceGain();
             setHandPops({ seq, gains });
             popTimer = setTimeout(() => setHandPops((cur) => (cur?.seq === seq ? null : cur)), 1900);
         }
@@ -177,6 +201,9 @@ export default function GameView({ game, hub, chat, onLeave, onError }) {
             setActionFeed(la);
             feedTimer = setTimeout(() => setActionFeed((cur) => (cur?.sequence === la.sequence ? null : cur)), 3200);
         }
+        if (['PlaceSetupSettlement', 'PlaceSetupRoad', 'BuildSettlement', 'BuildCity', 'BuildRoad', 'BuildRoadBuilding'].includes(la.kind)) {
+            playBuild();
+        }
         if (la.vpDelta > 0) {
             setVpPop({ sequence: la.sequence, seat: la.seat, delta: la.vpDelta });
             vpTimer = setTimeout(() => setVpPop((cur) => (cur?.sequence === la.sequence ? null : cur)), 2700);
@@ -186,6 +213,68 @@ export default function GameView({ game, hub, chat, onLeave, onError }) {
             if (vpTimer) clearTimeout(vpTimer);
         };
     }, [game.lastAction]);
+
+    // Live AFK turn countdown from server UTC deadline
+    useEffect(() => {
+        if (!game.turnDeadlineUtc || game.phase === 'GameOver') {
+            setSecondsLeft(null);
+            return;
+        }
+        const update = () => {
+            const ms = Date.parse(game.turnDeadlineUtc) - Date.now();
+            setSecondsLeft(Math.max(0, Math.ceil(ms / 1000)));
+        };
+        update();
+        const id = setInterval(update, 500);
+        return () => clearInterval(id);
+    }, [game.turnDeadlineUtc, game.phase]);
+
+    // Turn start chime, trade ping & victory fanfare
+    useEffect(() => {
+        if (game.currentSeat !== lastSeatRef.current) {
+            lastSeatRef.current = game.currentSeat;
+            if (game.currentSeat === game.mySeat && game.phase !== 'GameOver') {
+                playYourTurn();
+            }
+        }
+    }, [game.currentSeat, game.mySeat, game.phase]);
+
+    useEffect(() => {
+        const curIds = new Set((game.activeTrades || []).map((t) => t.id));
+        const hasNewIncoming = (game.activeTrades || []).some(
+            (t) => !lastTradeIdsRef.current.has(t.id) && t.fromSeat !== game.mySeat
+        );
+        lastTradeIdsRef.current = curIds;
+        if (hasNewIncoming) playTradePing();
+    }, [game.activeTrades, game.mySeat]);
+
+    useEffect(() => {
+        if (game.phase === 'GameOver' && lastPhaseRef.current !== 'GameOver') {
+            playVictory();
+        }
+        lastPhaseRef.current = game.phase;
+    }, [game.phase]);
+
+    function handleCounterTrade(offer) {
+        const nextGive = EMPTY_RES();
+        const nextWant = EMPTY_RES();
+        for (const r of RESOURCES) {
+            const wantedBySender = offer.want?.[r] ?? 0;
+            const offeredBySender = offer.give?.[r] ?? 0;
+            nextGive[r] = Math.min(myHand[r] ?? 0, wantedBySender);
+            nextWant[r] = offeredBySender;
+        }
+        setOfferGive(nextGive);
+        setOfferWant(nextWant);
+        setTab('trade');
+        setDrawerOpen(true);
+    }
+
+    function formatTimer(sec) {
+        const m = Math.floor(sec / 60);
+        const s = sec % 60;
+        return `${m}:${String(s).padStart(2, '0')}`;
+    }
 
     function toggleMobilePreview() {
         setPreviewMobile((prev) => {
@@ -519,9 +608,36 @@ export default function GameView({ game, hub, chat, onLeave, onError }) {
                 </div>
 
                 <div className="game-topbar-right">
+                    {secondsLeft !== null && (
+                        <span
+                            className={`hud-chip timer-chip ${secondsLeft <= 8 ? 'danger' : secondsLeft <= 15 ? 'warn' : ''}`}
+                            title="Time remaining on current turn"
+                        >
+                            <ClockIcon size={13} />
+                            <strong>{formatTimer(secondsLeft)}</strong>
+                        </span>
+                    )}
                     <span className="hud-chip desktop-only" title="Development cards remaining in deck">
                         <DevCardIcon size={14} /> <strong>{game.devDeckCount}</strong>
                     </span>
+                    <button
+                        type="button"
+                        className="wood-btn sm icon-only-btn"
+                        onClick={() => setMutedState(toggleMute())}
+                        title={muted ? 'Unmute sound effects' : 'Mute sound effects'}
+                        aria-label={muted ? 'Unmute sound effects' : 'Mute sound effects'}
+                    >
+                        {muted ? <VolumeOffIcon size={14} /> : <VolumeOnIcon size={14} />}
+                    </button>
+                    <button
+                        type="button"
+                        className="wood-btn sm icon-only-btn"
+                        onClick={() => setShowRules(true)}
+                        title="Quick rules & build costs"
+                        aria-label="Quick rules"
+                    >
+                        <HelpIcon size={14} />
+                    </button>
                     {!isViewportMobile && (
                         <button
                             type="button"
@@ -688,6 +804,7 @@ export default function GameView({ game, hub, chat, onLeave, onError }) {
                                             myResp == null ? (
                                                 <div className="row" style={{ gap: '0.35rem' }}>
                                                     <button className="btn-emerald sm" disabled={acting} onClick={() => act({ type: 'RespondTrade', offerId: t.id, accept: true })}>Accept</button>
+                                                    <button className="wood-btn sm" disabled={acting} onClick={() => handleCounterTrade(t)}>Counter</button>
                                                     <button className="wood-btn sm" disabled={acting} onClick={() => act({ type: 'RespondTrade', offerId: t.id, accept: false })}>Decline</button>
                                                 </div>
                                             ) : (
@@ -909,6 +1026,47 @@ export default function GameView({ game, hub, chat, onLeave, onError }) {
                 </div>
             )}
 
+            {/* Quick Rules & Costs Modal */}
+            {showRules && (
+                <div className="modal-backdrop" onClick={() => setShowRules(false)}>
+                    <div className="modal-card parchment-modal rules-modal" onClick={(e) => e.stopPropagation()}>
+                        <div className="spread">
+                            <div className="modal-title-row">
+                                <HelpIcon size={20} />
+                                <h3>Quick Rules</h3>
+                            </div>
+                            <button type="button" className="wood-btn sm" onClick={() => setShowRules(false)}>Close</button>
+                        </div>
+
+                        <div className="rules-grid">
+                            <div className="rules-cost-row">
+                                <span className="row" style={{ gap: '0.4rem' }}><PieceIcon type="road" color="#c94030" size={18} /><strong>Road</strong></span>
+                                <span className="rules-icons"><ResourceIcon type="Lumber" size={16} /><ResourceIcon type="Brick" size={16} /></span>
+                            </div>
+                            <div className="rules-cost-row">
+                                <span className="row" style={{ gap: '0.4rem' }}><PieceIcon type="settlement" color="#c94030" size={18} /><strong>Settlement</strong> <em>+1 VP</em></span>
+                                <span className="rules-icons"><ResourceIcon type="Lumber" size={16} /><ResourceIcon type="Brick" size={16} /><ResourceIcon type="Wool" size={16} /><ResourceIcon type="Grain" size={16} /></span>
+                            </div>
+                            <div className="rules-cost-row">
+                                <span className="row" style={{ gap: '0.4rem' }}><PieceIcon type="city" color="#c94030" size={18} /><strong>City</strong> <em>+2 VP</em></span>
+                                <span className="rules-icons"><ResourceIcon type="Grain" size={16} /><ResourceIcon type="Grain" size={16} /><ResourceIcon type="Ore" size={16} /><ResourceIcon type="Ore" size={16} /><ResourceIcon type="Ore" size={16} /></span>
+                            </div>
+                            <div className="rules-cost-row">
+                                <span className="row" style={{ gap: '0.4rem' }}><PieceIcon type="dev" size={18} /><strong>Dev Card</strong></span>
+                                <span className="rules-icons"><ResourceIcon type="Wool" size={16} /><ResourceIcon type="Grain" size={16} /><ResourceIcon type="Ore" size={16} /></span>
+                            </div>
+                        </div>
+
+                        <div className="rules-notes">
+                            <div><strong>Goal:</strong> First player to <strong>10 Victory Points</strong> wins.</div>
+                            <div><strong>Awards:</strong> Longest Road (5+ connected roads) = <strong>+2 VP</strong>. Largest Force (3+ Knights) = <strong>+2 VP</strong>.</div>
+                            <div><strong>Bandit (7):</strong> Anyone holding more than 7 cards discards half. Move the Bandit to block a tile and steal 1 card.</div>
+                            <div><strong>Trading:</strong> Bank swaps are 4:1 (3:1 or 2:1 at harbors). Player trades can be accepted, countered, or declined.</div>
+                        </div>
+                    </div>
+                </div>
+            )}
+
             {/* Game Over Victory Modal */}
             {game.phase === 'GameOver' && (
                 <div className="modal-backdrop">
@@ -922,21 +1080,44 @@ export default function GameView({ game, hub, chat, onLeave, onError }) {
                         <div className="podium-list">
                             {[...game.players]
                                 .sort((a, b) => (b.privateVp ?? b.publicVp) - (a.privateVp ?? a.publicVp))
-                                .map((p, idx) => (
-                                    <div key={p.seat} className={`podium-row ${idx === 0 ? 'winner' : ''}`}>
-                                        <span className="row">
-                                            <span className="rank-num">#{idx + 1}</span>
-                                            <span className="color-dot lg" style={{ background: p.color }} />
-                                            <strong>{p.name}</strong>
-                                        </span>
-                                        <span className="vp-badge">
-                                            <ShieldIcon size={15} fill="#f3c64f" />
-                                            <span>{p.privateVp ?? p.publicVp} VP</span>
-                                        </span>
-                                    </div>
-                                ))}
+                                .map((p, idx) => {
+                                    const hasLR = game.longestRoadSeat === p.seat;
+                                    const hasLA = game.largestArmySeat === p.seat;
+                                    const vpCards = p.vpCardCount ?? 0;
+                                    return (
+                                        <div key={p.seat} className={`podium-row podium-col ${idx === 0 ? 'winner' : ''}`}>
+                                            <div className="spread" style={{ width: '100%' }}>
+                                                <span className="row">
+                                                    <span className="rank-num">#{idx + 1}</span>
+                                                    <span className="color-dot lg" style={{ background: p.color }} />
+                                                    <strong>{p.name}</strong>
+                                                </span>
+                                                <span className="vp-badge">
+                                                    <ShieldIcon size={15} fill="#f3c64f" />
+                                                    <span>{p.privateVp ?? p.publicVp} VP</span>
+                                                </span>
+                                            </div>
+                                            <div className="podium-breakdown">
+                                                <span>{p.settlementCount ?? 0} Settle</span>
+                                                <span>{p.cityCount ?? 0} City ({(p.cityCount ?? 0) * 2})</span>
+                                                {hasLR && <span className="award-chip">Longest Road +2</span>}
+                                                {hasLA && <span className="award-chip">Largest Force +2</span>}
+                                                {vpCards > 0 && <span className="award-chip">Honor +{vpCards}</span>}
+                                            </div>
+                                        </div>
+                                    );
+                                })}
                         </div>
-                        <button type="button" className="btn-amber full" onClick={onLeave}>Return to Harbor Lobby</button>
+                        <div className="victory-actions">
+                            {onRematch && (
+                                <button type="button" className="btn-amber" style={{ flex: 1 }} onClick={onRematch}>
+                                    Play Again
+                                </button>
+                            )}
+                            <button type="button" className="wood-btn" style={{ flex: 1 }} onClick={onLeave}>
+                                Return to Lobby
+                            </button>
+                        </div>
                     </div>
                 </div>
             )}

@@ -1019,6 +1019,24 @@ app.MapGet("/api/matches", async (AppDbContext db, IPiiCryptoService crypto) =>
     });
 }).RequireAuthorization();
 
+app.MapGet("/api/leaderboard", async (AppDbContext db, IPiiCryptoService crypto) =>
+{
+    var rows = await db.Users
+        .Where(u => u.GamesPlayed > 0)
+        .OrderByDescending(u => u.Wins)
+        .ThenBy(u => u.GamesPlayed)
+        .Take(15)
+        .ToListAsync();
+    return rows.Select(u => new
+    {
+        u.Id,
+        Username = crypto.Decrypt(u.Username),
+        u.Wins,
+        u.GamesPlayed,
+        WinRate = u.GamesPlayed > 0 ? (int)Math.Round((double)u.Wins / u.GamesPlayed * 100) : 0
+    });
+}).RequireAuthorization();
+
 app.MapGet("/api/lobbies", (GameManager gm) => gm.GetPublicLobbies()).RequireAuthorization();
 
 app.MapHub<GameHub>("/hubs/game").RequireCors(CorsPolicyName);

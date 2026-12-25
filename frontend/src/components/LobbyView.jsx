@@ -1,15 +1,16 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { apiFetch } from '../api.js';
 import {
     CrownIcon,
-    ShieldIcon,
     PieceIcon,
     CopyIcon,
     CheckIcon,
     UsersIcon,
     KeyIcon,
     EyeIcon,
-    EyeOffIcon
+    EyeOffIcon,
+    LinkIcon,
+    TrophyIcon
 } from './Icons.jsx';
 
 function botTierLabel(diff) {
@@ -54,9 +55,15 @@ export default function LobbyView({
     const [botDiff, setBotDiff] = useState('Medium');
     const [friendInput, setFriendInput] = useState('');
     const [friendMsg, setFriendMsg] = useState('');
-    const [mobileTab, setMobileTab] = useState('play'); // play | friends | account
-    const [desktopTab, setDesktopTab] = useState('hall'); // hall | account
+    const [mobileTab, setMobileTab] = useState('play'); // play | friends | ranks | account
+    const [desktopTab, setDesktopTab] = useState('hall'); // hall | ranks | account
     const [copiedCode, setCopiedCode] = useState(false);
+    const [copiedLink, setCopiedLink] = useState(false);
+
+    // Leaderboard & Recent Matches
+    const [leaders, setLeaders] = useState([]);
+    const [matches, setMatches] = useState([]);
+    const [ranksLoaded, setRanksLoaded] = useState(false);
 
     // Account: Change Username state
     const [newUsername, setNewUsername] = useState(user.username || '');
@@ -72,6 +79,19 @@ export default function LobbyView({
     const [pwdBusy, setPwdBusy] = useState(false);
     const [pwdErr, setPwdErr] = useState('');
     const [pwdMsg, setPwdMsg] = useState('');
+
+    useEffect(() => {
+        if (desktopTab === 'ranks' || mobileTab === 'ranks') {
+            Promise.all([
+                apiFetch('/api/leaderboard').catch(() => []),
+                apiFetch('/api/matches').catch(() => [])
+            ]).then(([lb, mr]) => {
+                setLeaders(Array.isArray(lb) ? lb : []);
+                setMatches(Array.isArray(mr) ? mr : []);
+                setRanksLoaded(true);
+            });
+        }
+    }, [desktopTab, mobileTab]);
 
     async function addFriend(e) {
         e.preventDefault();
@@ -104,6 +124,14 @@ export default function LobbyView({
         navigator.clipboard?.writeText(lobby.lobbyId).catch(() => {});
         setCopiedCode(true);
         setTimeout(() => setCopiedCode(false), 1800);
+    }
+
+    function copyInviteLink() {
+        if (!lobby?.lobbyId) return;
+        const url = `${window.location.origin}/?join=${lobby.lobbyId}`;
+        navigator.clipboard?.writeText(url).catch(() => {});
+        setCopiedLink(true);
+        setTimeout(() => setCopiedLink(false), 1800);
     }
 
     async function handleSaveUsername(e) {
@@ -192,9 +220,65 @@ export default function LobbyView({
     const winRate = user.gamesPlayed > 0 ? Math.round((user.wins / user.gamesPlayed) * 100) : 0;
     const incomingCount = friendsData.incoming.length;
 
+    const ranksPanel = (
+        <div className="lobby-account-grid">
+            <section className="parchment-panel">
+                <div className="panel-header-bar compact">
+                    <h2 className="panel-heading sm">Leaderboard</h2>
+                    <span className="muted-ink">Top players by wins</span>
+                </div>
+                {!ranksLoaded ? (
+                    <div className="lobby-empty-line">Loading rankings…</div>
+                ) : leaders.length === 0 ? (
+                    <div className="lobby-empty-line">Finish a match to appear on the leaderboard.</div>
+                ) : (
+                    <div className="rank-list">
+                        {leaders.map((p, idx) => (
+                            <div key={p.id} className={`rank-row ${p.id === user.id ? 'is-me' : ''}`}>
+                                <span className="rank-left">
+                                    <span className="rank-pos">#{idx + 1}</span>
+                                    <strong>{p.username}</strong>
+                                </span>
+                                <span className="rank-stats">
+                                    <strong>{p.wins}W</strong>
+                                    <span className="muted-ink">{p.gamesPlayed}G • {p.winRate}%</span>
+                                </span>
+                            </div>
+                        ))}
+                    </div>
+                )}
+            </section>
+
+            <section className="parchment-panel">
+                <div className="panel-header-bar compact">
+                    <h2 className="panel-heading sm">Recent Matches</h2>
+                    <span className="muted-ink">Last {matches.length} games</span>
+                </div>
+                {!ranksLoaded ? (
+                    <div className="lobby-empty-line">Loading match history…</div>
+                ) : matches.length === 0 ? (
+                    <div className="lobby-empty-line">No completed matches yet.</div>
+                ) : (
+                    <div className="rank-list">
+                        {matches.map((m) => (
+                            <div key={m.id} className="rank-row">
+                                <span className="rank-left">
+                                    <CrownIcon size={13} />
+                                    <strong>{m.winnerName}</strong>
+                                </span>
+                                <span className="muted-ink">
+                                    {m.playerCount}P • {new Date(m.finishedAtUtc).toLocaleDateString()}
+                                </span>
+                            </div>
+                        ))}
+                    </div>
+                )}
+            </section>
+        </div>
+    );
+
     const accountPanel = (
         <div className="lobby-account-grid">
-            {/* Change Username Card (no email code required) */}
             <section className="parchment-panel">
                 <div className="panel-header-bar compact">
                     <div>
@@ -227,12 +311,11 @@ export default function LobbyView({
                 </form>
             </section>
 
-            {/* Change Password Card (enter twice + 6-digit email verification) */}
             <section className="parchment-panel">
                 <div className="panel-header-bar compact">
                     <div>
                         <h2 className="panel-heading sm">Change Password</h2>
-                        <span className="muted-ink">Requires confirming your new password and verifying via email.</span>
+                        <span className="muted-ink">Enter your new password twice and confirm via email.</span>
                     </div>
                 </div>
 
@@ -302,7 +385,7 @@ export default function LobbyView({
 
     return (
         <div className="lobby-stage">
-            {/* Desktop Top Tab Switcher */}
+            {/* Clean Desktop Top Switcher */}
             <div className="lobby-desktop-tabs" role="tablist" aria-label="Harbor sections">
                 <button
                     type="button"
@@ -312,7 +395,17 @@ export default function LobbyView({
                     onClick={() => setDesktopTab('hall')}
                 >
                     <PieceIcon type="settlement" color={desktopTab === 'hall' ? '#f2cf70' : '#94a3b8'} size={15} />
-                    <span>Harbor Hall</span>
+                    <span>Play</span>
+                </button>
+                <button
+                    type="button"
+                    role="tab"
+                    aria-selected={desktopTab === 'ranks'}
+                    className={desktopTab === 'ranks' ? 'active' : ''}
+                    onClick={() => setDesktopTab('ranks')}
+                >
+                    <TrophyIcon size={15} />
+                    <span>Ranks</span>
                 </button>
                 <button
                     type="button"
@@ -326,8 +419,8 @@ export default function LobbyView({
                 </button>
             </div>
 
-            {/* Mobile 3-Way Segmented Tab Switcher */}
-            <div className="lobby-mobile-tabs" role="tablist" aria-label="Lobby sections">
+            {/* Clean Mobile 4-Way Segmented Bar */}
+            <div className="lobby-mobile-tabs four" role="tablist" aria-label="Lobby sections">
                 <button
                     type="button"
                     role="tab"
@@ -335,7 +428,6 @@ export default function LobbyView({
                     className={mobileTab === 'play' ? 'active' : ''}
                     onClick={() => setMobileTab('play')}
                 >
-                    <PieceIcon type="settlement" color={mobileTab === 'play' ? '#f2cf70' : '#94a3b8'} size={15} />
                     <span>Play</span>
                 </button>
                 <button
@@ -345,9 +437,17 @@ export default function LobbyView({
                     className={mobileTab === 'friends' ? 'active' : ''}
                     onClick={() => setMobileTab('friends')}
                 >
-                    <UsersIcon size={15} />
                     <span>Friends</span>
                     {incomingCount > 0 && <span className="tab-count-badge">{incomingCount}</span>}
+                </button>
+                <button
+                    type="button"
+                    role="tab"
+                    aria-selected={mobileTab === 'ranks'}
+                    className={mobileTab === 'ranks' ? 'active' : ''}
+                    onClick={() => setMobileTab('ranks')}
+                >
+                    <span>Ranks</span>
                 </button>
                 <button
                     type="button"
@@ -356,41 +456,25 @@ export default function LobbyView({
                     className={mobileTab === 'account' ? 'active' : ''}
                     onClick={() => { setMobileTab('account'); setNewUsername(user.username || ''); }}
                 >
-                    <KeyIcon size={15} />
                     <span>Account</span>
                 </button>
             </div>
 
-            {/* Desktop Account View */}
-            {desktopTab === 'account' && (
-                <div className="lobby-desktop-account">
-                    {accountPanel}
-                </div>
-            )}
-
-            {/* Mobile Account View */}
-            {mobileTab === 'account' && (
-                <div className="lobby-mobile-account">
-                    {accountPanel}
-                </div>
-            )}
+            {desktopTab === 'ranks' && <div className="lobby-desktop-account">{ranksPanel}</div>}
+            {desktopTab === 'account' && <div className="lobby-desktop-account">{accountPanel}</div>}
+            {mobileTab === 'ranks' && <div className="lobby-mobile-account">{ranksPanel}</div>}
+            {mobileTab === 'account' && <div className="lobby-mobile-account">{accountPanel}</div>}
 
             <div className={`lobby-container desktop-tab-${desktopTab} mobile-tab-${mobileTab}`}>
-                {/* Main Tabletop Hall */}
+                {/* Main Play Panel (calm, divider-separated, zero box clutter) */}
                 <section className="parchment-panel lobby-play-col">
-                    <div className="panel-header-bar">
-                        <div>
-                            <h2 className="panel-heading">Harbor Hall</h2>
-                            <span className="muted-ink">Choose a quick match or host a custom island table</span>
-                        </div>
-                        <div className="profile-stat-strip">
-                            <span className="stat-chip"><CrownIcon size={13} /> <strong>{user.wins}</strong> Wins</span>
-                            <span className="stat-chip"><ShieldIcon size={13} fill="#b68652" /> <strong>{user.gamesPlayed}</strong> Games</span>
-                            <span className="stat-chip accent">{winRate}%</span>
-                        </div>
+                    <div className="lobby-calm-header">
+                        <h2 className="panel-heading">Play</h2>
+                        <span className="lobby-stat-line">
+                            {user.wins}W • {user.gamesPlayed}G • {winRate}% win rate
+                        </span>
                     </div>
 
-                    {/* Active Lobby Room */}
                     {lobby ? (
                         <div className="active-room-card">
                             <div className="spread">
@@ -398,17 +482,18 @@ export default function LobbyView({
                                     <h3 className="room-title">{lobby.name}</h3>
                                     <div className="room-code-row">
                                         <span className="muted-ink">
-                                            {lobby.isPrivate ? 'Private Table' : 'Public Table'} • {lobby.slots.length}/{lobby.maxPlayers} seated
+                                            {lobby.isPrivate ? 'Private' : 'Public'} • {lobby.slots.length}/{lobby.maxPlayers} seated
                                         </span>
                                         <button type="button" className="code-copy-pill" onClick={copyRoomCode} title="Copy room code">
-                                            <span>Code: <strong>{lobby.lobbyId}</strong></span>
-                                            {copiedCode ? <CheckIcon size={13} /> : <CopyIcon size={13} />}
+                                            <span>{lobby.lobbyId}</span>
+                                            {copiedCode ? <CheckIcon size={12} /> : <CopyIcon size={12} />}
+                                        </button>
+                                        <button type="button" className="code-copy-pill" onClick={copyInviteLink} title="Copy shareable invite link">
+                                            {copiedLink ? <CheckIcon size={12} /> : <LinkIcon size={12} />}
+                                            <span>{copiedLink ? 'Copied Link' : 'Invite Link'}</span>
                                         </button>
                                     </div>
                                 </div>
-                                <span className={`visibility-pill ${lobby.isPrivate ? 'private' : 'public'}`}>
-                                    {lobby.isPrivate ? 'Private' : 'Public'}
-                                </span>
                             </div>
 
                             <div className="seat-grid">
@@ -424,7 +509,7 @@ export default function LobbyView({
                                                         {s.name} {idx === 0 && <CrownIcon size={13} />}
                                                     </strong>
                                                     <div className="seat-role">
-                                                        {s.isBot ? `${botTierLabel(s.botDifficulty)} AI` : idx === 0 ? 'Table Host' : 'Player'}
+                                                        {s.isBot ? `${botTierLabel(s.botDifficulty)} AI` : idx === 0 ? 'Host' : 'Player'}
                                                     </div>
                                                 </div>
                                             </span>
@@ -448,13 +533,13 @@ export default function LobbyView({
                                         <option value="Hard">Expert Bot</option>
                                     </select>
                                     <button type="button" className="wood-btn" onClick={() => hub.invoke('AddBot', lobby.lobbyId, botDiff)}>
-                                        + Add Bot Seat
+                                        + Add Bot
                                     </button>
                                 </div>
                             )}
 
                             <div className="spread" style={{ marginTop: '0.25rem' }}>
-                                <button type="button" className="btn-ruby" onClick={() => hub.invoke('LeaveLobby', lobby.lobbyId)}>Leave Table</button>
+                                <button type="button" className="btn-ruby" onClick={() => hub.invoke('LeaveLobby', lobby.lobbyId)}>Leave</button>
                                 {lobby.hostUserId === user.id && (
                                     <button
                                         type="button"
@@ -469,29 +554,29 @@ export default function LobbyView({
                         </div>
                     ) : (
                         <>
-                            {/* Quick Matchmaking Cards */}
-                            <div className="parchment-subcard">
-                                <div className="section-title">Quick Matchmaking</div>
+                            {/* Section 1: Quick Match */}
+                            <div className="lobby-section">
+                                <div className="section-title">Quick Match</div>
                                 {queueStatus.inQueue ? (
                                     <div className="queue-banner">
                                         <span className="queue-spinner" />
                                         <div style={{ flex: 1 }}>
-                                            <strong>Searching {queueStatus.playerCount}-player match…</strong>
-                                            <div className="muted-ink">{queueStatus.queueSize}/{queueStatus.playerCount} players ready</div>
+                                            <strong>Finding {queueStatus.playerCount}P match…</strong>
+                                            <div className="muted-ink">{queueStatus.queueSize}/{queueStatus.playerCount} ready</div>
                                         </div>
                                         <button type="button" className="btn-ruby sm" onClick={() => hub.invoke('LeaveMatchmaking')}>Cancel</button>
                                     </div>
                                 ) : (
                                     <div className="mode-card-grid">
                                         {[
-                                            { n: 2, title: '2P Duel', desc: 'Fast two-player island duel' },
-                                            { n: 3, title: '3P Classic', desc: 'Balanced three-way island race' },
-                                            { n: 4, title: '4P Classic', desc: 'Full bustling island table' }
+                                            { n: 2, title: '2P Duel', desc: 'Fast head-to-head' },
+                                            { n: 3, title: '3P Classic', desc: 'Balanced table' },
+                                            { n: 4, title: '4P Classic', desc: 'Full island match' }
                                         ].map(({ n, title, desc }) => (
                                             <button key={n} type="button" className="mode-tile" onClick={() => hub.invoke('JoinMatchmaking', n)}>
                                                 <div className="mode-tile-top">
                                                     <span className="mode-badge">{n}P</span>
-                                                    <PieceIcon type={n === 4 ? 'city' : 'settlement'} color={n === 2 ? '#b44c27' : n === 3 ? '#2d6a4f' : '#c98a12'} size={22} />
+                                                    <PieceIcon type={n === 4 ? 'city' : 'settlement'} color={n === 2 ? '#b44c27' : n === 3 ? '#2d6a4f' : '#c98a12'} size={20} />
                                                 </div>
                                                 <strong>{title}</strong>
                                                 <span>{desc}</span>
@@ -501,49 +586,49 @@ export default function LobbyView({
                                 )}
                             </div>
 
-                            {/* Create Custom Table */}
-                            <div className="parchment-subcard">
-                                <div className="section-title">Host a Custom Table</div>
+                            {/* Section 2: Host Custom Table */}
+                            <div className="lobby-section">
+                                <div className="section-title">Custom Table</div>
                                 <div className="create-table-row">
                                     <input
                                         className="parchment-input"
                                         placeholder="Table name (optional)"
                                         value={roomName}
                                         onChange={(e) => setRoomName(e.target.value)}
-                                        style={{ flex: 1, minWidth: 160 }}
+                                        style={{ flex: 1, minWidth: 150 }}
                                     />
                                     <select className="parchment-select" value={maxPlayers} onChange={(e) => setMaxPlayers(Number(e.target.value))}>
-                                        <option value={2}>2 Players</option>
-                                        <option value={3}>3 Players</option>
-                                        <option value={4}>4 Players</option>
+                                        <option value={2}>2P</option>
+                                        <option value={3}>3P</option>
+                                        <option value={4}>4P</option>
                                     </select>
                                     <label className="check-pill">
                                         <input type="checkbox" checked={isPrivate} onChange={(e) => setIsPrivate(e.target.checked)} />
                                         <span>Private</span>
                                     </label>
                                     <button type="button" className="btn-amber" onClick={() => hub.invoke('CreateLobby', maxPlayers, isPrivate, roomName || null)}>
-                                        Create Table
+                                        Create
                                     </button>
                                 </div>
                             </div>
 
-                            {/* Open Public Tables */}
-                            <div className="parchment-subcard">
+                            {/* Section 3: Open Tables */}
+                            <div className="lobby-section">
                                 <div className="spread">
-                                    <div className="section-title">Open Public Tables</div>
-                                    <span className="muted-ink">{publicLobbies.length} active</span>
+                                    <div className="section-title">Open Tables</div>
+                                    {publicLobbies.length > 0 && <span className="muted-ink">{publicLobbies.length} live</span>}
                                 </div>
                                 {publicLobbies.length === 0 ? (
-                                    <div className="empty-state">No open public tables right now — host one above or jump into matchmaking.</div>
+                                    <div className="lobby-empty-line">No open public tables right now.</div>
                                 ) : (
                                     <div className="drawer-stack">
                                         {publicLobbies.map((l) => (
                                             <div key={l.lobbyId} className="table-row">
                                                 <div>
                                                     <strong>{l.name}</strong>
-                                                    <div className="muted-ink">{l.slots.length}/{l.maxPlayers} players seated</div>
+                                                    <div className="muted-ink">{l.slots.length}/{l.maxPlayers} seated</div>
                                                 </div>
-                                                <button type="button" className="btn-emerald sm" onClick={() => hub.invoke('JoinLobby', l.lobbyId)}>Join Table</button>
+                                                <button type="button" className="btn-emerald sm" onClick={() => hub.invoke('JoinLobby', l.lobbyId)}>Join</button>
                                             </div>
                                         ))}
                                     </div>
@@ -553,10 +638,11 @@ export default function LobbyView({
                     )}
                 </section>
 
-                {/* Friends Scroll Sidebar */}
+                {/* Calm Friends Sidebar */}
                 <aside className="parchment-panel lobby-friends-col">
-                    <div className="panel-header-bar compact">
-                        <h3 className="panel-heading sm">Friends ({friendsData.friends.length})</h3>
+                    <div className="lobby-calm-header">
+                        <h3 className="panel-heading sm">Friends</h3>
+                        <span className="lobby-stat-line">{friendsData.friends.length}</span>
                     </div>
 
                     <form className="row" onSubmit={addFriend} style={{ flexWrap: 'nowrap', gap: '0.4rem' }}>
@@ -573,8 +659,8 @@ export default function LobbyView({
                     {friendMsg && <div className="muted-ink">{friendMsg}</div>}
 
                     {friendsData.incoming.length > 0 && (
-                        <div className="parchment-subcard">
-                            <div className="section-title">Incoming Requests ({friendsData.incoming.length})</div>
+                        <div className="lobby-section">
+                            <div className="section-title">Requests ({friendsData.incoming.length})</div>
                             {friendsData.incoming.map((f) => (
                                 <div key={f.friendshipId} className="table-row">
                                     <strong>{f.username}</strong>
@@ -588,31 +674,32 @@ export default function LobbyView({
                     )}
 
                     <div className="drawer-stack">
-                        {friendsData.friends.length === 0 && (
-                            <div className="empty-state">Add friends by username or email to invite them to your table.</div>
-                        )}
-                        {friendsData.friends.map((f) => (
-                            <div key={f.friendshipId} className="table-row">
-                                <span className="row" style={{ gap: '0.45rem' }}>
-                                    <span className={`online-gem ${f.online ? 'on' : 'off'}`} />
-                                    <strong>{f.username}</strong>
-                                </span>
-                                <div className="row" style={{ gap: '0.35rem' }}>
-                                    {lobby && f.online && (
-                                        <button type="button" className="btn-amber sm" onClick={() => hub.invoke('InviteFriend', lobby.lobbyId, f.userId)}>Invite</button>
-                                    )}
-                                    <button type="button" className="wood-btn sm" onClick={() => removeFriend(f.friendshipId)}>Remove</button>
+                        {friendsData.friends.length === 0 ? (
+                            <div className="lobby-empty-line">Add friends to invite them to your table.</div>
+                        ) : (
+                            friendsData.friends.map((f) => (
+                                <div key={f.friendshipId} className="table-row">
+                                    <span className="row" style={{ gap: '0.45rem' }}>
+                                        <span className={`online-gem ${f.online ? 'on' : 'off'}`} />
+                                        <strong>{f.username}</strong>
+                                    </span>
+                                    <div className="row" style={{ gap: '0.35rem' }}>
+                                        {lobby && f.online && (
+                                            <button type="button" className="btn-amber sm" onClick={() => hub.invoke('InviteFriend', lobby.lobbyId, f.userId)}>Invite</button>
+                                        )}
+                                        <button type="button" className="wood-btn sm" onClick={() => removeFriend(f.friendshipId)}>Remove</button>
+                                    </div>
                                 </div>
-                            </div>
-                        ))}
+                            ))
+                        )}
                     </div>
 
                     {friendsData.outgoing.length > 0 && (
-                        <div className="parchment-subcard">
-                            <div className="section-title">Sent Requests</div>
+                        <div className="lobby-section">
+                            <div className="section-title">Sent</div>
                             {friendsData.outgoing.map((f) => (
                                 <div key={f.friendshipId} className="table-row">
-                                    <span className="muted-ink">{f.username} (pending)</span>
+                                    <span className="muted-ink">{f.username}</span>
                                     <button type="button" className="wood-btn sm" onClick={() => removeFriend(f.friendshipId)}>Cancel</button>
                                 </div>
                             ))}

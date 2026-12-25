@@ -245,4 +245,107 @@ public class BotAiTests
         Assert.NotEqual("MUTATED", view.LastAction.Summary);
         Assert.Equal(projectedSeq, view.LastAction.Sequence);
     }
+
+    [Fact]
+    public void ChooseFallbackActionForSeat_ReturnsLegalMovesAcrossPhases()
+    {
+        var rng = new Random(21);
+        var s = CatanEngine.CreateGame("afk-test",
+        [
+            (1, "Human", false, BotDifficulty.Medium),
+            (null, "Bot", true, BotDifficulty.Medium)
+        ], rng);
+
+        // SetupSettlement
+        Assert.Equal(GamePhase.SetupSettlement, s.Phase);
+        var s1 = BotAI.ChooseFallbackActionForSeat(s, 0, rng);
+        Assert.NotNull(s1);
+        Assert.True(CatanEngine.ApplyAction(s, 0, s1!, rng).Ok);
+
+        // SetupRoad
+        Assert.Equal(GamePhase.SetupRoad, s.Phase);
+        var s2 = BotAI.ChooseFallbackActionForSeat(s, 0, rng);
+        Assert.NotNull(s2);
+        Assert.True(CatanEngine.ApplyAction(s, 0, s2!, rng).Ok);
+
+        // Move to MainTurn RollDice
+        s.CurrentSeat = 0;
+        s.Phase = GamePhase.RollDice;
+        Assert.Equal("RollDice", BotAI.ChooseFallbackActionForSeat(s, 0, rng)?.Type);
+
+        // MainTurn -> EndTurn
+        s.Phase = GamePhase.MainTurn;
+        Assert.Equal("EndTurn", BotAI.ChooseFallbackActionForSeat(s, 0, rng)?.Type);
+
+        // Discard
+        s.Phase = GamePhase.Discard;
+        s.PendingDiscardSeats = [0];
+        s.Players[0].Hand[ResourceType.Lumber] = 8;
+        var disc = BotAI.ChooseFallbackActionForSeat(s, 0, rng);
+        Assert.NotNull(disc);
+        Assert.Equal("Discard", disc!.Type);
+        Assert.True(CatanEngine.ApplyAction(s, 0, disc, rng).Ok);
+
+        // MoveRobber & Steal
+        s.Phase = GamePhase.MoveRobber;
+        var rob = BotAI.ChooseFallbackActionForSeat(s, 0, rng);
+        Assert.Equal("MoveRobber", rob?.Type);
+        s.Phase = GamePhase.Steal;
+        s.StealCandidateSeats = [1];
+        Assert.Equal("Steal", BotAI.ChooseFallbackActionForSeat(s, 0, rng)?.Type);
+    }
+
+    [Fact]
+    public void ProjectForSeat_PopulatesVpBreakdown_AndHidesOpponentVpCardsUntilGameOver()
+    {
+        var s = CreateMainTurnGame(seed: 22, BotDifficulty.Hard);
+        var p0 = s.Players[0];
+        var p1 = s.Players[1];
+        s.Vertices.First(v => v.OwnerSeat == 0).IsCity = true;
+        p0.DevCards.Add(new DevCardInstance { Type = DevCardType.VictoryPoint, BoughtOnTurn = 1 });
+        p1.DevCards.Add(new DevCardInstance { Type = DevCardType.VictoryPoint, BoughtOnTurn = 1 });
+
+        var viewDuringPlay = CatanEngine.ProjectForSeat(s, 0);
+        var meView = viewDuringPlay.Players[0];
+        var oppView = viewDuringPlay.Players[1];
+
+        Assert.Equal(1, meView.SettlementCount);
+        Assert.Equal(1, meView.CityCount);
+        Assert.Equal(1, meView.VpCardCount);
+        Assert.Null(oppView.VpCardCount);
+
+        s.Phase = GamePhase.GameOver;
+        var viewGameOver = CatanEngine.ProjectForSeat(s, 0);
+        Assert.Equal(1, viewGameOver.Players[1].VpCardCount);
+    }
+
+    [Fact]
+    public void IntermediateBot_ProposesFairTradeToHuman_WhenCloseToCity()
+    {
+        var s = CreateMainTurnGame(seed: 23, BotDifficulty.Medium);
+        var rng = new Random(23);
+        s.CurrentSeat = 1;
+        var human = s.Players[0];
+        var bot = s.Players[1];
+
+        foreach (var r in CatanEngine.AllResources)
+        {
+            human.Hand[r] = 0;
+            bot.Hand[r] = 0;
+            s.Bank[r] = 10;
+        }
+        // Bot is 1 Ore away from a City with 1 surplus Lumber (cannot build DevCard or maritime trade)
+        bot.Hand[ResourceType.Ore] = 2;
+        bot.Hand[ResourceType.Grain] = 2;
+        bot.Hand[ResourceType.Lumber] = 1;
+        human.Hand[ResourceType.Ore] = 1;
+
+        var move = BotAI.ChooseNextAction(s, rng);
+        Assert.NotNull(move);
+        Assert.Equal("OfferTrade", move!.Value.Action.Type);
+        Assert.Equal(1, move.Value.Action.Give![ResourceType.Lumber]);
+        Assert.Equal(1, move.Value.Action.Want![ResourceType.Ore]);
+        Assert.True(CatanEngine.ApplyAction(s, 1, move.Value.Action, rng).Ok);
+        Assert.True(s.BotProposedTradeThisTurn);
+    }
 }

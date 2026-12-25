@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { apiFetch, createHubConnection, setAuthToken, clearAuthToken } from './api.js';
 import AuthView from './components/AuthView.jsx';
 import LobbyView from './components/LobbyView.jsx';
@@ -27,6 +27,22 @@ export default function App() {
     const [game, setGame] = useState(null);
     const [chat, setChat] = useState([]);
     const [toast, setToast] = useState('');
+    const pendingJoinRef = useRef('');
+
+    // Capture ?join=LOBBY_CODE from shareable invite links
+    useEffect(() => {
+        try {
+            const params = new URLSearchParams(window.location.search);
+            const code = (params.get('join') || '').trim();
+            if (code) {
+                pendingJoinRef.current = code;
+                params.delete('join');
+                const nextSearch = params.toString();
+                const cleanUrl = window.location.pathname + (nextSearch ? `?${nextSearch}` : '') + window.location.hash;
+                window.history.replaceState({}, '', cleanUrl);
+            }
+        } catch { /* ignore */ }
+    }, []);
 
     const showToast = useCallback((msg) => {
         setToast(msg);
@@ -141,6 +157,11 @@ export default function App() {
                     setConnPhase('connected');
                     setConnError('');
                     setHub(conn);
+                    if (pendingJoinRef.current) {
+                        const code = pendingJoinRef.current;
+                        pendingJoinRef.current = '';
+                        conn.invoke('JoinLobby', code).catch(() => {});
+                    }
                     return;
                 } catch (err) {
                     conn.stop().catch(() => {});
@@ -308,6 +329,10 @@ export default function App() {
                     hub={hub}
                     chat={chat}
                     onError={showToast}
+                    onRematch={() => {
+                        setChat([]);
+                        hub.invoke('RematchGame', game.gameId).catch((err) => showToast(err?.message || 'Unable to start rematch.'));
+                    }}
                     onLeave={() => { hub.invoke('LeaveActiveGame', game.gameId); setGame(null); setChat([]); apiFetch('/api/auth/me').then(setUser).catch(() => {}); }}
                 />
             ) : (

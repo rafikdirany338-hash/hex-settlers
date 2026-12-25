@@ -30,7 +30,11 @@ public class GameSession
     public object SyncRoot { get; } = new();
     public GameState State { get; set; } = null!;
     public bool BotLoopRunning { get; set; }
+    public bool TurnTimerRunning { get; set; }
     public bool MatchRecorded { get; set; }
+    public List<LobbySlot> InitialRoster { get; set; } = [];
+    public Dictionary<int, int> ConsecutiveTimeouts { get; } = new();
+    public DateTime? BotOfferWaitUntilUtc { get; set; }
 }
 
 public class GameManager(
@@ -43,6 +47,10 @@ public class GameManager(
     public ConcurrentDictionary<string, LobbyRoom> Lobbies { get; } = new();
     public ConcurrentDictionary<string, GameSession> Games { get; } = new();
     public ConcurrentDictionary<int, string> UserActiveGame { get; } = new();
+
+    private const int TurnTimeoutSeconds = 75;
+    private readonly ConcurrentDictionary<string, List<LobbySlot>> _finishedRosters = new();
+    private readonly ConcurrentDictionary<string, string> _rematchLobbies = new();
 
     private readonly object _queueLock = new();
     private readonly Dictionary<int, List<(int UserId, string Username)>> _queues = new()
@@ -349,7 +357,18 @@ public class GameManager(
         string gameId = Guid.NewGuid().ToString("N")[..10];
         var seats = slots.Select(s => (s.UserId, s.Name, s.IsBot, s.BotDifficulty)).ToList();
         var state = CatanEngine.CreateGame(gameId, seats, Random.Shared);
-        var session = new GameSession { State = state };
+        var session = new GameSession
+        {
+            State = state,
+            InitialRoster = slots.Select(s => new LobbySlot
+            {
+                UserId = s.UserId,
+                Name = s.Name,
+                IsBot = s.IsBot,
+                BotDifficulty = s.BotDifficulty
+            }).ToList()
+        };
+        RefreshTurnDeadlineLocked(session.State);
         Games[gameId] = session;
 
         foreach (var p in state.Players.Where(p => p.UserId != null))
@@ -357,7 +376,182 @@ public class GameManager(
 
         await BroadcastGameStateAsync(session);
         EnsureBotLoop(session);
+        EnsureTurnTimer(session);
         return gameId;
+    }
+
+    private static void RefreshTurnDeadlineLocked(GameState s)
+    {
+        if (s.Phase == GamePhase.GameOver)
+        {
+            s.TurnDeadlineUtc = null;
+            return;
+        }
+        bool waitingOnHuman =
+            (s.Phase == GamePhase.Discard && s.PendingDiscardSeats.Any(st => !s.Players[st].IsBot)) ||
+            (s.Phase != GamePhase.Discard && !s.Players[s.CurrentSeat].IsBot);
+        s.TurnDeadlineUtc = waitingOnHuman ? DateTime.UtcNow.AddSeconds(TurnTimeoutSeconds) : null;
+    }
+
+    private void EnsureTurnTimer(GameSession session)
+    {
+        lock (session.SyncRoot)
+        {
+            if (session.TurnTimerRunning || session.State.Phase == GamePhase.GameOver) return;
+            session.TurnTimerRunning = true;
+        }
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                while (true)
+                {
+                    await Task.Delay(1000);
+                    bool changed = false;
+                    lock (session.SyncRoot)
+                    {
+                        if (session.State.Phase == GamePhase.GameOver || !Games.ContainsKey(session.State.GameId))
+                        {
+                            session.TurnTimerRunning = false;
+                            break;
+                        }
+                        if (session.State.TurnDeadlineUtc == null || DateTime.UtcNow < session.State.TurnDeadlineUtc.Value)
+                            continue;
+
+                        if (session.State.Phase == GamePhase.Discard)
+                        {
+                            var pendingHumans = session.State.PendingDiscardSeats
+                                .Where(st => !session.State.Players[st].IsBot)
+                                .ToList();
+                            foreach (var st in pendingHumans)
+                            {
+                                var fallback = BotAI.ChooseFallbackActionForSeat(session.State, st, Random.Shared);
+                                if (fallback != null)
+                                {
+                                    CatanEngine.ApplyAction(session.State, st, fallback, Random.Shared);
+                                    session.State.AddLog($"{session.State.Players[st].Name} auto-discarded (time ran out).");
+                                    changed = true;
+                                }
+                            }
+                        }
+                        else
+                        {
+                            int st = session.State.CurrentSeat;
+                            var p = session.State.Players[st];
+                            if (!p.IsBot)
+                            {
+                                int timeouts = session.ConsecutiveTimeouts.GetValueOrDefault(st) + 1;
+                                session.ConsecutiveTimeouts[st] = timeouts;
+                                var origName = p.Name;
+
+                                if (timeouts >= 2)
+                                {
+                                    if (p.UserId != null)
+                                        UserActiveGame.TryRemove(p.UserId.Value, out _);
+                                    p.IsBot = true;
+                                    p.UserId = null;
+                                    p.BotDifficulty = BotDifficulty.Medium;
+                                    p.Name = $"{origName} (Bot)";
+                                    session.State.AddLog($"{origName} was AFK — Intermediate Bot took over.");
+                                    changed = true;
+                                }
+                                else
+                                {
+                                    var fallback = BotAI.ChooseFallbackActionForSeat(session.State, st, Random.Shared);
+                                    if (fallback != null)
+                                    {
+                                        var res = CatanEngine.ApplyAction(session.State, st, fallback, Random.Shared);
+                                        if (res.Ok)
+                                        {
+                                            session.State.AddLog($"{origName}'s turn timed out.");
+                                            changed = true;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if (changed)
+                            RefreshTurnDeadlineLocked(session.State);
+                    }
+
+                    if (changed)
+                    {
+                        await BroadcastGameStateAsync(session);
+                        await RecordIfFinishedAsync(session);
+                        EnsureBotLoop(session);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                logger.LogError(ex, "Turn timer crashed for game {GameId}", session.State.GameId);
+                lock (session.SyncRoot) session.TurnTimerRunning = false;
+            }
+        });
+    }
+
+    public async Task<(bool Ok, string? Error, bool StartedGame, LobbyRoom? Room, List<int> InviteUserIds)> RematchAsync(
+        string gameId, int userId, string username)
+    {
+        if (HasActiveGame(userId))
+            return (false, "You are already in an active game.", false, null, []);
+
+        if (!_finishedRosters.TryGetValue(gameId, out var roster))
+            return (false, "Match roster is no longer available. Please create a new table.", false, null, []);
+
+        var humans = roster.Where(s => !s.IsBot && s.UserId != null).ToList();
+        var bots = roster.Where(s => s.IsBot).ToList();
+
+        // Solo vs bots: launch a fresh match immediately with the exact same bot lineup
+        if (humans.Count <= 1)
+        {
+            var newSlots = new List<LobbySlot> { new() { UserId = userId, Name = username } };
+            newSlots.AddRange(bots.Select(b => new LobbySlot
+            {
+                IsBot = true,
+                BotDifficulty = b.BotDifficulty,
+                Name = b.Name
+            }));
+            await LaunchGameAsync(newSlots);
+            return (true, null, true, null, []);
+        }
+
+        // Multiplayer rematch: join existing rematch lobby if one was already opened, else create it
+        if (_rematchLobbies.TryGetValue(gameId, out var existingLobbyId) && Lobbies.ContainsKey(existingLobbyId))
+        {
+            var (ok, err, joined, _, _) = JoinLobby(existingLobbyId, userId, username);
+            if (!ok) return (false, err, false, null, []);
+            return (true, null, false, joined, []);
+        }
+
+        int maxPlayers = Math.Clamp(roster.Count, 2, 4);
+        var (cOk, cErr, created, _, _) = CreateLobby(userId, username, maxPlayers, isPrivate: true, name: $"{username}'s Rematch");
+        if (!cOk || created == null)
+            return (false, cErr, false, null, []);
+
+        _rematchLobbies[gameId] = created.LobbyId;
+        if (Lobbies.TryGetValue(created.LobbyId, out var liveRoom))
+        {
+            lock (liveRoom)
+            {
+                foreach (var b in bots)
+                {
+                    if (liveRoom.Slots.Count >= liveRoom.MaxPlayers) break;
+                    liveRoom.Slots.Add(new LobbySlot
+                    {
+                        IsBot = true,
+                        BotDifficulty = b.BotDifficulty,
+                        Name = b.Name
+                    });
+                }
+                created = CloneLobby(liveRoom);
+            }
+        }
+
+        var inviteIds = humans.Where(h => h.UserId != userId).Select(h => h.UserId!.Value).Distinct().ToList();
+        return (true, null, false, created, inviteIds);
     }
 
     public async Task<ActionResult> PerformActionAsync(string gameId, int userId, GameActionRequest req)
@@ -371,6 +565,11 @@ public class GameManager(
             var player = session.State.Players.FirstOrDefault(p => p.UserId == userId);
             if (player == null) return new(false, "Not a player in this game.");
             result = CatanEngine.ApplyAction(session.State, player.Seat, req, Random.Shared);
+            if (result.Ok)
+            {
+                session.ConsecutiveTimeouts[player.Seat] = 0;
+                RefreshTurnDeadlineLocked(session.State);
+            }
         }
 
         if (result.Ok)
@@ -429,6 +628,7 @@ public class GameManager(
                     await Task.Delay(nextDelayMs);
                     bool acted = false;
                     string? actedType = null;
+                    bool waitForTrade = false;
                     lock (session.SyncRoot)
                     {
                         if (session.State.Phase == GamePhase.GameOver)
@@ -464,17 +664,22 @@ public class GameManager(
                             break;
                         }
 
-                        var res = CatanEngine.ApplyAction(session.State, move.Value.Seat, move.Value.Action, Random.Shared);
-                        if (!res.Ok)
+                        if (move.Value.Action.Type == "WAIT_TRADE")
                         {
-                            logger.LogWarning("Bot illegal move skipped: {Type} -> {Err}", move.Value.Action.Type, res.Error);
-                            if (session.State.Phase == GamePhase.MainTurn && session.State.Players[session.State.CurrentSeat].IsBot)
+                            var botOffer = session.State.ActiveTrades.FirstOrDefault(t => t.FromSeat == move.Value.Seat);
+                            if (botOffer != null && session.BotOfferWaitUntilUtc != null && DateTime.UtcNow < session.BotOfferWaitUntilUtc.Value)
                             {
-                                var fallback = CatanEngine.ApplyAction(session.State, session.State.CurrentSeat, new GameActionRequest { Type = "EndTurn" }, Random.Shared);
-                                if (fallback.Ok)
+                                nextDelayMs = 500;
+                                waitForTrade = true;
+                            }
+                            else if (botOffer != null)
+                            {
+                                var cancelRes = CatanEngine.ApplyAction(session.State, move.Value.Seat, new GameActionRequest { Type = "CancelTrade", OfferId = botOffer.Id }, Random.Shared);
+                                session.BotOfferWaitUntilUtc = null;
+                                if (cancelRes.Ok)
                                 {
                                     acted = true;
-                                    actedType = "EndTurn";
+                                    actedType = "CancelTrade";
                                 }
                                 else
                                 {
@@ -484,15 +689,54 @@ public class GameManager(
                             }
                             else
                             {
+                                session.BotOfferWaitUntilUtc = null;
                                 session.BotLoopRunning = false;
                                 break;
                             }
                         }
                         else
                         {
-                            acted = true;
-                            actedType = move.Value.Action.Type;
+                            var res = CatanEngine.ApplyAction(session.State, move.Value.Seat, move.Value.Action, Random.Shared);
+                            if (!res.Ok)
+                            {
+                                logger.LogWarning("Bot illegal move skipped: {Type} -> {Err}", move.Value.Action.Type, res.Error);
+                                if (session.State.Phase == GamePhase.MainTurn && session.State.Players[session.State.CurrentSeat].IsBot)
+                                {
+                                    var fallback = CatanEngine.ApplyAction(session.State, session.State.CurrentSeat, new GameActionRequest { Type = "EndTurn" }, Random.Shared);
+                                    if (fallback.Ok)
+                                    {
+                                        acted = true;
+                                        actedType = "EndTurn";
+                                    }
+                                    else
+                                    {
+                                        session.BotLoopRunning = false;
+                                        break;
+                                    }
+                                }
+                                else
+                                {
+                                    session.BotLoopRunning = false;
+                                    break;
+                                }
+                            }
+                            else
+                            {
+                                acted = true;
+                                actedType = move.Value.Action.Type;
+                                if (actedType == "OfferTrade")
+                                    session.BotOfferWaitUntilUtc = DateTime.UtcNow.AddSeconds(8);
+                                else if (actedType is "ExecuteTrade" or "CancelTrade")
+                                    session.BotOfferWaitUntilUtc = null;
+                            }
                         }
+
+                        if (acted)
+                            RefreshTurnDeadlineLocked(session.State);
+                    }
+                    if (waitForTrade)
+                    {
+                        continue;
                     }
                     if (acted)
                     {
@@ -545,6 +789,16 @@ public class GameManager(
         foreach (var uid in participantIds)
             UserActiveGame.TryRemove(uid, out _);
         Games.TryRemove(gameId, out _);
+
+        if (_finishedRosters.Count > 100)
+        {
+            foreach (var oldKey in _finishedRosters.Keys.Take(25))
+            {
+                _finishedRosters.TryRemove(oldKey, out _);
+                _rematchLobbies.TryRemove(oldKey, out _);
+            }
+        }
+        _finishedRosters[gameId] = session.InitialRoster;
 
         using var scope = scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();

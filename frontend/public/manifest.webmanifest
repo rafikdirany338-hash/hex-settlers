@@ -1,0 +1,17 @@
+{
+  "name": "HexSettlers",
+  "short_name": "HexSettlers",
+  "description": "Online 2D hexagonal island strategy board game.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#061826",
+  "theme_color": "#0d1b28",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

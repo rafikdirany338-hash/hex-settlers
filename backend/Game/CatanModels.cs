@@ -171,6 +171,8 @@ public class GameState
     public List<TradeOffer> ActiveTrades { get; set; } = [];
     public int ActionSequence { get; set; }
     public GameActionEvent? LastAction { get; set; }
+    public DateTime? TurnDeadlineUtc { get; set; }
+    public bool BotProposedTradeThisTurn { get; set; }
     public List<string> Logs { get; set; } = [];
 
     public void AddLog(string msg)
@@ -219,6 +221,9 @@ public class ClientPlayerView
     public int LongestRoadLength { get; set; }
     public int PublicVp { get; set; }
     public int? PrivateVp { get; set; }
+    public int SettlementCount { get; set; }
+    public int CityCount { get; set; }
+    public int? VpCardCount { get; set; }
     public Dictionary<ResourceType, int>? BestPortRates { get; set; }
 }
 
@@ -250,6 +255,7 @@ public class ClientGameView
     public int? WinnerSeat { get; set; }
     public List<TradeOffer> ActiveTrades { get; set; } = [];
     public GameActionEvent? LastAction { get; set; }
+    public DateTime? TurnDeadlineUtc { get; set; }
     public List<string> Logs { get; set; } = [];
     public List<int> ValidVertexIds { get; set; } = [];
     public List<int> ValidEdgeIds { get; set; } = [];

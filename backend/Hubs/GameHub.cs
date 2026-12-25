@@ -179,4 +179,32 @@ public class GameHub(GameManager gm, IServiceScopeFactory scopeFactory) : Hub
         await gm.LeaveActiveGameAsync(gameId, CurrentUserId);
         await Clients.Caller.SendAsync("GameStateUpdated", (object?)null);
     }
+
+    public async Task RematchGame(string gameId)
+    {
+        var (ok, err, startedGame, room, inviteIds) = await gm.RematchAsync(gameId, CurrentUserId, CurrentUsername);
+        if (!ok)
+        {
+            await Clients.Caller.SendAsync("Error", err ?? "Unable to start rematch.");
+            return;
+        }
+        if (startedGame) return; // GameStateUpdated was already broadcast to the caller
+
+        if (room != null)
+        {
+            await Groups.AddToGroupAsync(Context.ConnectionId, $"lobby:{room.LobbyId}");
+            await Clients.Caller.SendAsync("GameStateUpdated", (object?)null);
+            await Clients.Group($"lobby:{room.LobbyId}").SendAsync("LobbyUpdated", room);
+            foreach (var uid in inviteIds)
+            {
+                await gm.NotifyUserAsync(uid, "GameInvite", new
+                {
+                    lobbyId = room.LobbyId,
+                    fromUsername = CurrentUsername,
+                    lobbyName = room.Name,
+                    maxPlayers = room.MaxPlayers
+                });
+            }
+        }
+    }
 }

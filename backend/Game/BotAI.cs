@@ -161,6 +161,50 @@ public static class BotAI
         });
     }
 
+    public static GameActionRequest? ChooseFallbackActionForSeat(GameState s, int seat, Random rng)
+    {
+        if (s.Phase == GamePhase.GameOver) return null;
+        if (s.Phase == GamePhase.Discard)
+        {
+            return s.PendingDiscardSeats.Contains(seat)
+                ? BuildDiscardAction(s, seat, rng)
+                : null;
+        }
+        if (s.CurrentSeat != seat) return null;
+
+        return s.Phase switch
+        {
+            GamePhase.SetupSettlement => new GameActionRequest
+            {
+                Type = "PlaceSetupSettlement",
+                VertexId = PickSetupVertex(s, seat, BotDifficulty.Medium, rng)
+            },
+            GamePhase.SetupRoad => new GameActionRequest
+            {
+                Type = "PlaceSetupRoad",
+                EdgeId = PickSetupRoad(s, seat, BotDifficulty.Medium, rng)
+            },
+            GamePhase.RollDice => new GameActionRequest { Type = "RollDice" },
+            GamePhase.MoveRobber => new GameActionRequest
+            {
+                Type = "MoveRobber",
+                HexId = PickRobberHex(s, seat, BotDifficulty.Medium, rng)
+            },
+            GamePhase.Steal => new GameActionRequest
+            {
+                Type = "Steal",
+                TargetSeat = PickStealTarget(s, BotDifficulty.Medium, rng)
+            },
+            GamePhase.RoadBuilding => new GameActionRequest
+            {
+                Type = "BuildRoadBuilding",
+                EdgeId = PickExpansionRoad(s, seat, BotDifficulty.Medium, rng)
+            },
+            GamePhase.MainTurn => new GameActionRequest { Type = "EndTurn" },
+            _ => null
+        };
+    }
+
     private static GameActionRequest PickRollOrPreKnight(GameState s, int seat)
     {
         var bot = s.Players[seat];
@@ -437,6 +481,21 @@ public static class BotAI
         var bot = s.Players[seat];
         var goal = diff == BotDifficulty.Easy ? null : PickBuildGoal(s, seat, bot.Hand, diff);
 
+        // 0. Resolve any active trade offer this bot already posted
+        var myOffer = s.ActiveTrades.FirstOrDefault(t => t.FromSeat == seat);
+        if (myOffer != null)
+        {
+            var accepted = myOffer.Responses.FirstOrDefault(kv => kv.Value == true);
+            if (myOffer.Responses.Any(kv => kv.Value == true))
+                return new GameActionRequest { Type = "ExecuteTrade", OfferId = myOffer.Id, TargetSeat = accepted.Key };
+
+            if (myOffer.Responses.Values.All(v => v == false))
+                return new GameActionRequest { Type = "CancelTrade", OfferId = myOffer.Id };
+
+            // Wait briefly for human players to respond (GameManager handles the wait window & auto-cancel)
+            return new GameActionRequest { Type = "WAIT_TRADE" };
+        }
+
         // 1. Play dev cards tactically (Rookie plays at 50% chance so cards aren't hoarded forever)
         if (!s.PlayedDevCardThisTurn)
         {
@@ -535,6 +594,35 @@ public static class BotAI
                     if (afterMissing < goal.Missing && afterTotal < beforeTotal)
                         return new GameActionRequest { Type = "MaritimeTrade", GiveResource = give, ReceiveResource = recv };
                 }
+            }
+        }
+
+        // 4. Occasional fair 1-for-1 trade proposal to human players when close to completing a goal
+        if (diff != BotDifficulty.Easy &&
+            !s.BotProposedTradeThisTurn &&
+            s.ActiveTrades.Count == 0 &&
+            goal != null &&
+            goal.Missing is 1 or 2 &&
+            s.Players.Any(p => !p.IsBot && p.TotalCards > 0))
+        {
+            ResourceType? giveRes = null;
+            ResourceType? wantRes = null;
+            foreach (var r in CatanEngine.AllResources)
+            {
+                int reserve = goal.Cost.TryGetValue(r, out var req) ? req : 0;
+                if (wantRes == null && bot.Hand[r] < reserve)
+                    wantRes = r;
+                if (giveRes == null && bot.Hand[r] > reserve)
+                    giveRes = r;
+            }
+            if (giveRes != null && wantRes != null && giveRes != wantRes)
+            {
+                return new GameActionRequest
+                {
+                    Type = "OfferTrade",
+                    Give = new Dictionary<ResourceType, int> { [giveRes.Value] = 1 },
+                    Want = new Dictionary<ResourceType, int> { [wantRes.Value] = 1 }
+                };
             }
         }
 

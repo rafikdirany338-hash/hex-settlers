@@ -811,6 +811,7 @@ public static class CatanEngine
             Responses = s.Players.Where(o => o.Seat != seat).ToDictionary(o => o.Seat, _ => (bool?)null)
         };
         s.ActiveTrades.Add(offer);
+        if (p.IsBot) s.BotProposedTradeThisTurn = true;
         s.AddLog($"{p.Name} posted trade #{offer.Id}.");
         return new(true);
     }
@@ -869,6 +870,7 @@ public static class CatanEngine
         s.ActiveTrades.Clear();
         s.LastPayouts.Clear();
         s.PlayedDevCardThisTurn = false;
+        s.BotProposedTradeThisTurn = false;
         s.TurnNumber++;
         s.CurrentSeat = (seat + 1) % s.Players.Count;
         s.Phase = GamePhase.RollDice;
@@ -1071,6 +1073,7 @@ public static class CatanEngine
                 HexId = s.LastAction.HexId,
                 VpDelta = s.LastAction.VpDelta
             },
+            TurnDeadlineUtc = s.TurnDeadlineUtc,
             Logs = [.. s.Logs],
             ValidVertexIds = validVertices,
             ValidEdgeIds = validEdges,
@@ -1099,6 +1102,9 @@ public static class CatanEngine
                     LongestRoadLength = p.LongestRoadLength,
                     PublicVp = GetPublicVp(s, p.Seat),
                     PrivateVp = reveal ? GetTotalVp(s, p.Seat) : null,
+                    SettlementCount = s.Vertices.Count(v => v.OwnerSeat == p.Seat && !v.IsCity),
+                    CityCount = s.Vertices.Count(v => v.OwnerSeat == p.Seat && v.IsCity),
+                    VpCardCount = reveal ? p.DevCards.Count(d => d.Type == DevCardType.VictoryPoint) : null,
                     BestPortRates = p.Seat == viewerSeat ? GetBestPortRates(s, p.Seat) : null
                 };
             }).ToList()

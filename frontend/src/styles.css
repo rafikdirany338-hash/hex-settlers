@@ -1454,6 +1454,203 @@ button:disabled {
     background: #10b981;
 }
 
+/* ===== CALM LOBBY, RANKS, TIMER, RULES & VP BREAKDOWN ===== */
+.lobby-calm-header {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding-bottom: 0.65rem;
+    border-bottom: 1px solid var(--surface-border);
+}
+
+.lobby-stat-line {
+    font-size: 0.8rem;
+    font-weight: 700;
+    color: var(--ink-soft);
+    font-variant-numeric: tabular-nums;
+}
+
+.lobby-section {
+    display: grid;
+    gap: 0.62rem;
+    padding-top: 0.78rem;
+    border-top: 1px solid var(--surface-border);
+}
+
+.lobby-section:first-of-type {
+    padding-top: 0.1rem;
+    border-top: none;
+}
+
+.lobby-empty-line {
+    font-size: 0.82rem;
+    color: var(--ink-soft);
+    padding: 0.25rem 0;
+}
+
+.rank-list {
+    display: grid;
+    gap: 0.42rem;
+}
+
+.rank-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0.52rem 0.72rem;
+    border-radius: 9px;
+    background: var(--surface-card);
+    border: 1px solid var(--surface-border);
+    font-size: 0.85rem;
+}
+
+.rank-row.is-me {
+    border-color: var(--amber);
+    box-shadow: 0 0 0 1px rgba(201, 131, 22, 0.35);
+}
+
+.rank-left,
+.rank-stats {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.rank-pos {
+    font-family: 'Cinzel', Georgia, serif;
+    font-weight: 800;
+    color: var(--amber);
+    min-width: 24px;
+}
+
+.lobby-container.desktop-tab-ranks,
+.lobby-container.desktop-tab-account {
+    display: none;
+}
+
+@media (max-width: 920px) {
+    .lobby-mobile-tabs.four {
+        grid-template-columns: repeat(4, 1fr);
+    }
+
+    .lobby-container.desktop-tab-ranks,
+    .lobby-container.desktop-tab-account {
+        display: grid;
+        grid-template-columns: 1fr;
+    }
+
+    .lobby-container.mobile-tab-ranks,
+    .lobby-container.mobile-tab-account {
+        display: none;
+    }
+}
+
+.timer-chip {
+    font-variant-numeric: tabular-nums;
+}
+
+.timer-chip.warn {
+    border-color: #f59e0b;
+    color: #fde047;
+}
+
+.timer-chip.danger {
+    background: rgba(184, 50, 39, 0.85);
+    border-color: #fca5a5;
+    color: #fff;
+    animation: confirmGlow 0.9s ease-in-out infinite;
+}
+
+.icon-only-btn {
+    min-width: 32px;
+    padding: 0.28rem 0.45rem;
+}
+
+.rules-modal {
+    max-width: 460px;
+}
+
+.rules-grid {
+    display: grid;
+    gap: 0.42rem;
+}
+
+.rules-cost-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0.5rem 0.68rem;
+    border-radius: 9px;
+    background: var(--surface-card);
+    border: 1px solid var(--surface-border);
+    font-size: 0.84rem;
+}
+
+.rules-cost-row em {
+    font-style: normal;
+    font-size: 0.72rem;
+    color: var(--ink-soft);
+    font-weight: 700;
+}
+
+.rules-icons {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.2rem;
+}
+
+.rules-notes {
+    display: grid;
+    gap: 0.35rem;
+    font-size: 0.8rem;
+    color: var(--ink-soft);
+    line-height: 1.4;
+    padding-top: 0.4rem;
+    border-top: 1px solid var(--surface-border);
+}
+
+.rules-notes strong {
+    color: var(--ink);
+}
+
+.podium-row.podium-col {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.32rem;
+}
+
+.podium-breakdown {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.32rem;
+    font-size: 0.72rem;
+    font-weight: 600;
+    color: var(--ink-soft);
+}
+
+.podium-breakdown span {
+    background: var(--surface-sub);
+    border: 1px solid var(--surface-border);
+    border-radius: 999px;
+    padding: 0.08rem 0.46rem;
+}
+
+.podium-breakdown .award-chip {
+    background: rgba(201, 131, 22, 0.2);
+    border-color: var(--amber);
+    color: var(--ink);
+    font-weight: 800;
+}
+
+.victory-actions {
+    display: flex;
+    gap: 0.55rem;
+}
+
 /* Mobile slide-up bottom sheet */
 .sheet-backdrop {
     position: fixed;
