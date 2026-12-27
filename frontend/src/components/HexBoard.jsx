@@ -1,6 +1,18 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { RES_META } from '../api.js';
 import { ResourceIcon } from './Icons.jsx';
+import './board-fx.css';
+
+const DUST_VECTORS = [
+    [15, -6],
+    [9, -14],
+    [-9, -14],
+    [-15, -6],
+    [-11, 10],
+    [11, 10]
+];
+
+const COMPASS_TICKS = Array.from({ length: 24 }, (_, i) => i * 15);
 
 const HARBOR_RATIO = {
     Any3To1: '3:1',
@@ -198,7 +210,9 @@ export default function HexBoard({
     const [pan, setPan] = useState({ x: 0, y: 0 });
     const [pending, setPending] = useState(null); // { kind: 'vertex'|'city'|'edge'|'hex', id: number }
     const [payoutBadges, setPayoutBadges] = useState([]);
+    const [rollGlow, setRollGlow] = useState(null); // { seq: number, hexIds: Set<number> }
     const [highlightAction, setHighlightAction] = useState(null);
+    const [robberMoveSeq, setRobberMoveSeq] = useState(0);
 
     const pointersRef = useRef(new Map());
     const capturedRef = useRef(new Set());
@@ -206,7 +220,10 @@ export default function HexBoard({
     const movedRef = useRef(false);
     const lastSeqRef = useRef(game.rollSequence ?? 0);
     const lastActionSeqRef = useRef(game.lastAction?.sequence ?? 0);
+    const prevRobberHexRef = useRef(game.robberHexId);
+    const prevGameIdRef = useRef(game.gameId);
     const payoutTimerRef = useRef(null);
+    const rollGlowTimerRef = useRef(null);
     const actionTimerRef = useRef(null);
 
     const maxPanForZoom = (z) => Math.max(60, Math.min(320, Math.round(360 - 345 / z) + 80));
@@ -223,17 +240,54 @@ export default function HexBoard({
     // Clear pending timeouts on unmount
     useEffect(() => () => {
         if (payoutTimerRef.current) clearTimeout(payoutTimerRef.current);
+        if (rollGlowTimerRef.current) clearTimeout(rollGlowTimerRef.current);
         if (actionTimerRef.current) clearTimeout(actionTimerRef.current);
     }, []);
+
+    // Reset transient FX state & tracking refs on rematch / match switch
+    useEffect(() => {
+        if (prevGameIdRef.current === game.gameId) return;
+        prevGameIdRef.current = game.gameId;
+        prevRobberHexRef.current = game.robberHexId;
+        lastSeqRef.current = game.rollSequence ?? 0;
+        lastActionSeqRef.current = game.lastAction?.sequence ?? 0;
+        if (payoutTimerRef.current) { clearTimeout(payoutTimerRef.current); payoutTimerRef.current = null; }
+        if (rollGlowTimerRef.current) { clearTimeout(rollGlowTimerRef.current); rollGlowTimerRef.current = null; }
+        if (actionTimerRef.current) { clearTimeout(actionTimerRef.current); actionTimerRef.current = null; }
+        setRobberMoveSeq(0);
+        setRollGlow(null);
+        setPayoutBadges([]);
+        setHighlightAction(null);
+    }, [game.gameId]);
+
+    // Track Bandit movement so its landing hop & ripple play on every robber relocation
+    useEffect(() => {
+        if (game.robberHexId == null) return;
+        if (prevRobberHexRef.current == null) {
+            prevRobberHexRef.current = game.robberHexId;
+            return;
+        }
+        if (prevRobberHexRef.current !== game.robberHexId) {
+            prevRobberHexRef.current = game.robberHexId;
+            setRobberMoveSeq((n) => n + 1);
+        }
+    }, [game.robberHexId]);
 
     // Highlight newly placed settlement/city/road or moved bandit on the board
     useEffect(() => {
         const act = game.lastAction;
-        if (!act || act.sequence <= lastActionSeqRef.current) {
-            if (act) lastActionSeqRef.current = act.sequence;
+        if (!act) {
+            lastActionSeqRef.current = 0;
+            setHighlightAction(null);
             return;
         }
-        lastActionSeqRef.current = act.sequence;
+        if (act.sequence != null) {
+            if (act.sequence <= lastActionSeqRef.current) {
+                lastActionSeqRef.current = act.sequence;
+                return;
+            }
+            lastActionSeqRef.current = act.sequence;
+        }
         if (act.vertexId == null && act.edgeId == null && act.hexId == null) return;
 
         if (actionTimerRef.current) clearTimeout(actionTimerRef.current);
@@ -244,11 +298,39 @@ export default function HexBoard({
         }, 2600);
     }, [game.lastAction]);
 
-    // Spawn floating resource payout badges on each new dice roll
+    // Trigger ~1.4s golden hex pulse glow & ~1.6s floating resource pickup badges on each new dice roll
     useEffect(() => {
         const seq = game.rollSequence ?? 0;
-        if (seq <= 0 || seq === lastSeqRef.current) return;
+        if (seq <= lastSeqRef.current) {
+            if (seq < lastSeqRef.current) lastSeqRef.current = seq;
+            return;
+        }
         lastSeqRef.current = seq;
+
+        const sum = (game.lastDie1 || 0) + (game.lastDie2 || 0);
+        if (rollGlowTimerRef.current) {
+            clearTimeout(rollGlowTimerRef.current);
+            rollGlowTimerRef.current = null;
+        }
+
+        if (sum > 0 && sum !== 7 && game.phase !== 'SetupRollOrder' && game.lastAction?.kind !== 'RollForOrder') {
+            const matchingHexIds = new Set(
+                game.hexes
+                    .filter((h) => h.numberToken === sum && h.id !== game.robberHexId)
+                    .map((h) => h.id)
+            );
+            if (matchingHexIds.size > 0) {
+                setRollGlow({ seq, hexIds: matchingHexIds });
+                rollGlowTimerRef.current = setTimeout(() => {
+                    setRollGlow(null);
+                    rollGlowTimerRef.current = null;
+                }, 1450);
+            } else {
+                setRollGlow(null);
+            }
+        } else {
+            setRollGlow(null);
+        }
 
         const list = Array.isArray(game.lastPayouts) ? game.lastPayouts : [];
         if (list.length === 0) return;
@@ -263,12 +345,22 @@ export default function HexBoard({
             const v = p.vertexId != null
                 ? game.vertices.find((vert) => vert.id === p.vertexId)
                 : null;
-            const h = !v && p.hexId != null
+            const h = p.hexId != null
                 ? game.hexes.find((hex) => hex.id === p.hexId)
                 : null;
 
-            const baseX = v ? v.x : (h ? h.centerX : null);
-            const baseY = v ? v.y : (h ? h.centerY : null);
+            let baseX = null;
+            let baseY = null;
+            if (v && h) {
+                baseX = v.x * 0.78 + h.centerX * 0.22;
+                baseY = v.y * 0.78 + h.centerY * 0.22;
+            } else if (v) {
+                baseX = v.x;
+                baseY = v.y;
+            } else if (h) {
+                baseX = h.centerX;
+                baseY = h.centerY;
+            }
             if (baseX === null || baseY === null) return;
 
             const anchorKey = v ? `v-${v.id}` : `h-${h.id}`;
@@ -278,28 +370,33 @@ export default function HexBoard({
             next.push({
                 key: `${seq}-${idx}-${anchorKey}-${p.resource}`,
                 x: baseX,
-                y: baseY - 22 - stackIdx * 20,
+                y: baseY - 16 - stackIdx * 24,
                 resource: p.resource,
                 amount,
+                delayMs: Math.min(idx * 55, 220),
                 color: p.seat != null ? OWNER_COLOR(game.players, p.seat) : '#facc15'
             });
         });
 
         if (next.length === 0) return;
+        const maxDelay = next.reduce((m, item) => Math.max(m, item.delayMs), 0);
         if (payoutTimerRef.current) clearTimeout(payoutTimerRef.current);
         setPayoutBadges(next);
         payoutTimerRef.current = setTimeout(() => {
             setPayoutBadges([]);
             payoutTimerRef.current = null;
-        }, 2100);
-    }, [game.rollSequence, game.lastPayouts, game.vertices, game.hexes, game.players]);
+        }, 1660 + maxDelay);
+    }, [game.rollSequence, game.lastDie1, game.lastDie2, game.robberHexId, game.phase, game.lastAction?.kind, game.lastPayouts, game.vertices, game.hexes, game.players]);
 
     const half = 345 / zoom;
     const viewBox = `${(pan.x - half).toFixed(1)} ${(pan.y - half).toFixed(1)} ${(half * 2).toFixed(1)} ${(half * 2).toFixed(1)}`;
 
     const isMyTurn = game.currentSeat === game.mySeat;
     const myColor = game.players.find((p) => p.seat === game.mySeat)?.color || '#facc15';
-    const lastRoll = game.lastDie1 > 0 && game.lastDie2 > 0 ? game.lastDie1 + game.lastDie2 : 0;
+    const robberHex = game.hexes.find((h) => h.id === game.robberHexId);
+    const robberHasChit = Boolean(robberHex && robberHex.terrain !== 'Desert' && robberHex.numberToken > 0);
+    const robberX = robberHex ? robberHex.centerX + (robberHasChit ? 14 : 0) : 0;
+    const robberY = robberHex ? robberHex.centerY + (robberHasChit ? -12 : 0) : 0;
 
     const validVertSet = new Set(
         isMyTurn && (game.phase === 'SetupSettlement' || (game.phase === 'MainTurn' && buildMode === 'settlement'))
@@ -522,11 +619,46 @@ export default function HexBoard({
                         <stop offset="0%" stopColor="#ffffff" />
                         <stop offset="100%" stopColor="#f4ece0" />
                     </radialGradient>
+                    <linearGradient id="plinthSideGrad" gradientUnits="userSpaceOnUse" x1="0" y1="-250" x2="0" y2="260">
+                        <stop offset="0%" stopColor="#6e4b25" />
+                        <stop offset="55%" stopColor="#492e16" />
+                        <stop offset="100%" stopColor="#26160a" />
+                    </linearGradient>
+                    <linearGradient id="plinthRimGrad" gradientUnits="userSpaceOnUse" x1="0" y1="-250" x2="0" y2="260">
+                        <stop offset="0%" stopColor="#a87e49" />
+                        <stop offset="100%" stopColor="#6a4722" />
+                    </linearGradient>
+                    <linearGradient id="sandTopGrad" gradientUnits="userSpaceOnUse" x1="0" y1="-245" x2="0" y2="255">
+                        <stop offset="0%" stopColor="#f5e4b8" />
+                        <stop offset="55%" stopColor="#e7cd95" />
+                        <stop offset="100%" stopColor="#d1ad69" />
+                    </linearGradient>
+                    <radialGradient id="hexGoldGlow" cx="50%" cy="46%" r="60%">
+                        <stop offset="0%" stopColor="#fff9c4" stopOpacity="0.56" />
+                        <stop offset="58%" stopColor="#facc15" stopOpacity="0.3" />
+                        <stop offset="100%" stopColor="#f59e0b" stopOpacity="0.08" />
+                    </radialGradient>
+                    <mask id="coastalWaveMask" maskUnits="userSpaceOnUse" x="-400" y="-400" width="800" height="800">
+                        <rect x="-400" y="-400" width="800" height="800" fill="#ffffff" />
+                        {game.hexes.map((h) => (
+                            <polygon
+                                key={`wm-${h.id}`}
+                                points={expandPolygon(h.polygon, h.centerX, h.centerY, 1.215)}
+                                fill="#000000"
+                            />
+                        ))}
+                    </mask>
                     <filter id="pieceShadow" x="-40%" y="-40%" width="180%" height="180%">
                         <feDropShadow dx="0" dy="2.2" stdDeviation="1.8" floodColor="#100904" floodOpacity="0.55" />
                     </filter>
                     <filter id="islandGlow" x="-15%" y="-15%" width="130%" height="130%">
                         <feDropShadow dx="0" dy="8" stdDeviation="10" floodColor="#042436" floodOpacity="0.45" />
+                    </filter>
+                    <filter id="islandElevationShadow" x="-20%" y="-20%" width="140%" height="140%">
+                        <feGaussianBlur in="SourceGraphic" stdDeviation="8.5" />
+                    </filter>
+                    <filter id="hexGoldenBloom" x="-25%" y="-25%" width="150%" height="150%">
+                        <feDropShadow dx="0" dy="0" stdDeviation="4.2" floodColor="#fbbf24" floodOpacity="0.78" />
                     </filter>
                     {game.hexes.map((h) => (
                         <clipPath key={`cp-${h.id}`} id={`hex-clip-${h.id}`}>
@@ -535,36 +667,159 @@ export default function HexBoard({
                     ))}
                 </defs>
 
-                {/* Decorative Nautical Chart Rings */}
-                <g opacity="0.16" pointerEvents="none">
+                {/* Decorative Nautical Chart Rings & Drifting Ocean Waves */}
+                <g className="ocean-chart-layer" pointerEvents="none">
                     <circle cx="0" cy="0" r="295" fill="none" stroke="#d9f4fb" strokeWidth="1" strokeDasharray="8 10" />
                     <circle cx="0" cy="0" r="326" fill="none" stroke="#d9f4fb" strokeWidth="0.9" />
+                    {[0, 45, 90, 135].map((deg) => (
+                        <line
+                            key={`rhumb-${deg}`}
+                            x1="-332"
+                            y1="0"
+                            x2="332"
+                            y2="0"
+                            stroke="#d9f4fb"
+                            strokeWidth="0.6"
+                            opacity="0.32"
+                            transform={`rotate(${deg})`}
+                        />
+                    ))}
                     {[[-275, -170], [260, -195], [-265, 165], [270, 140], [-145, -265], [140, 265], [-195, -225], [205, 225]].map(([wx, wy], idx) => (
-                        <path key={idx} d={`M${wx - 18},${wy} Q${wx - 9},${wy - 5} ${wx},${wy} T${wx + 18},${wy}`} fill="none" stroke="#caf2fa" strokeWidth="1.8" strokeLinecap="round" />
+                        <path
+                            key={idx}
+                            className={`ocean-wave-chevron ${idx % 2 === 1 ? 'ocean-wave-chevron--alt' : ''}`}
+                            d={`M${wx - 18},${wy} Q${wx - 9},${wy - 5} ${wx},${wy} T${wx + 18},${wy}`}
+                            fill="none"
+                            stroke="#caf2fa"
+                            strokeWidth="1.8"
+                            strokeLinecap="round"
+                        />
                     ))}
                 </g>
 
-                {/* Compass Rose */}
-                <g transform="translate(-262, 240) scale(0.76)" opacity="0.42" pointerEvents="none">
-                    <circle r="38" fill="none" stroke="#f0d8a8" strokeWidth="1.4" />
-                    <circle r="31" fill="none" stroke="#f0d8a8" strokeWidth="0.8" strokeDasharray="3 4" />
-                    <polygon points="0,-42 6,-7 0,-12 -6,-7" fill="#f0d8a8" />
-                    <polygon points="0,42 6,7 0,12 -6,7" fill="#c9a55e" />
-                    <polygon points="-42,0 -7,6 -12,0 -7,-6" fill="#c9a55e" />
-                    <polygon points="42,0 7,6 12,0 7,-6" fill="#f0d8a8" />
-                    <circle r="4.5" fill="#f0d8a8" />
-                    <text y="-47" textAnchor="middle" fontSize="11" fontWeight="800" fill="#f8ecd2" fontFamily="Cinzel, Georgia, serif">N</text>
+                {/* Antique Cartographer Compass Rose Watermark (Lower-Left Ocean Corner) */}
+                <g className="compass-rose-watermark" transform="translate(-266, 248) scale(0.76)" pointerEvents="none">
+                    <circle r="44" fill="none" stroke="#f0d8a8" strokeWidth="1.25" />
+                    <circle r="38" fill="none" stroke="#f0d8a8" strokeWidth="0.85" />
+                    <circle r="32" fill="none" stroke="#d8b97c" strokeWidth="0.8" strokeDasharray="2.5 3.5" />
+                    {COMPASS_TICKS.map((deg) => {
+                        const major = deg % 90 === 0;
+                        const mid = deg % 45 === 0;
+                        const inner = major ? 35 : mid ? 37.5 : 40;
+                        return (
+                            <line
+                                key={deg}
+                                x1="0"
+                                y1={-44}
+                                x2="0"
+                                y2={-inner}
+                                stroke="#f0d8a8"
+                                strokeWidth={major ? 1.4 : mid ? 1.05 : 0.7}
+                                transform={`rotate(${deg})`}
+                            />
+                        );
+                    })}
+                    {/* Intercardinal points (NE, SE, SW, NW) */}
+                    {[45, 135, 225, 315].map((deg) => (
+                        <g key={`ic-${deg}`} transform={`rotate(${deg})`}>
+                            <polygon points="0,-29 3.6,-5.5 0,0" fill="#e9cf98" opacity="0.85" />
+                            <polygon points="0,-29 -3.6,-5.5 0,0" fill="#a88446" opacity="0.85" />
+                        </g>
+                    ))}
+                    {/* Major cardinal points (N, E, S, W) with engraved light/shadow facets */}
+                    {[0, 90, 180, 270].map((deg) => (
+                        <g key={`card-${deg}`} transform={`rotate(${deg})`}>
+                            <polygon points="0,-43 6.2,-7.5 0,0" fill="#f7e4b6" />
+                            <polygon points="0,-43 -6.2,-7.5 0,0" fill="#b48d4a" />
+                        </g>
+                    ))}
+                    <circle r="6" fill="#0d2b3d" stroke="#f0d8a8" strokeWidth="1.3" />
+                    <circle r="2.6" fill="#f7e4b6" />
+                    <text y="-49" textAnchor="middle" fontSize="11.5" fontWeight="800" fill="#f8ecd2" fontFamily="Cinzel, Georgia, serif">N</text>
+                    <text x="51" y="4" textAnchor="middle" fontSize="9.5" fontWeight="700" fill="#e9cf98" fontFamily="Cinzel, Georgia, serif">E</text>
+                    <text y="57" textAnchor="middle" fontSize="9.5" fontWeight="700" fill="#e9cf98" fontFamily="Cinzel, Georgia, serif">S</text>
+                    <text x="-52" y="4" textAnchor="middle" fontSize="9.5" fontWeight="700" fill="#e9cf98" fontFamily="Cinzel, Georgia, serif">W</text>
                 </g>
 
-                {/* Seafoam & Sandbar Coastline Ring */}
-                <g filter="url(#islandGlow)" pointerEvents="none">
+                {/* Animated Coastal Wave Rings & Shallow Reef Halo */}
+                <g className="coastal-wave-ring coastal-wave-ring--a" mask="url(#coastalWaveMask)" pointerEvents="none">
                     {game.hexes.map((h) => (
-                        <polygon key={`foam-${h.id}`} points={expandPolygon(h.polygon, h.centerX, h.centerY, 1.19)} fill="#7fd8e8" opacity="0.42" />
+                        <polygon
+                            key={`wave-a-${h.id}`}
+                            points={expandPolygon(h.polygon, h.centerX, h.centerY, 1.255)}
+                            fill="var(--fx-wave-stroke)"
+                        />
+                    ))}
+                </g>
+                <g className="coastal-wave-ring coastal-wave-ring--b" mask="url(#coastalWaveMask)" pointerEvents="none">
+                    {game.hexes.map((h) => (
+                        <polygon
+                            key={`wave-b-${h.id}`}
+                            points={expandPolygon(h.polygon, h.centerX, h.centerY, 1.245)}
+                            fill="var(--fx-wave-stroke)"
+                        />
+                    ))}
+                </g>
+                <g className="coastal-reef-halo" filter="url(#islandGlow)" pointerEvents="none">
+                    {game.hexes.map((h) => (
+                        <polygon key={`foam-${h.id}`} points={expandPolygon(h.polygon, h.centerX, h.centerY, 1.18)} fill="#7fd8e8" />
+                    ))}
+                </g>
+
+                {/* 2.5D Carved-Board Elevation Shadow & Bevel Plinth */}
+                <g className="island-elevation-shadow" transform="translate(0, 15)" filter="url(#islandElevationShadow)" pointerEvents="none">
+                    {game.hexes.map((h) => (
+                        <polygon key={`elev-shadow-${h.id}`} points={expandPolygon(h.polygon, h.centerX, h.centerY, 1.11)} fill="#02111c" />
+                    ))}
+                </g>
+                <g transform="translate(0, 9.5)" pointerEvents="none">
+                    {game.hexes.map((h) => (
+                        <polygon
+                            key={`plinth-base-${h.id}`}
+                            points={expandPolygon(h.polygon, h.centerX, h.centerY, 1.102)}
+                            fill="#1f1208"
+                        />
+                    ))}
+                </g>
+                <g transform="translate(0, 8.2)" pointerEvents="none">
+                    {game.hexes.map((h) => (
+                        <polygon
+                            key={`plinth-side-${h.id}`}
+                            points={expandPolygon(h.polygon, h.centerX, h.centerY, 1.095)}
+                            fill="url(#plinthSideGrad)"
+                        />
+                    ))}
+                </g>
+                <g transform="translate(0, 3.8)" pointerEvents="none">
+                    {game.hexes.map((h) => (
+                        <polygon
+                            key={`plinth-rim-${h.id}`}
+                            points={expandPolygon(h.polygon, h.centerX, h.centerY, 1.092)}
+                            fill="url(#plinthRimGrad)"
+                        />
                     ))}
                 </g>
                 <g pointerEvents="none">
                     {game.hexes.map((h) => (
-                        <polygon key={`sand-${h.id}`} points={expandPolygon(h.polygon, h.centerX, h.centerY, 1.09)} fill="#ebd4a2" stroke="#b69155" strokeWidth="1.5" />
+                        <polygon
+                            key={`sand-edge-${h.id}`}
+                            points={expandPolygon(h.polygon, h.centerX, h.centerY, 1.095)}
+                            fill="#a17840"
+                        />
+                    ))}
+                </g>
+                <g pointerEvents="none">
+                    {game.hexes.map((h) => (
+                        <polygon
+                            key={`sand-${h.id}`}
+                            points={expandPolygon(h.polygon, h.centerX, h.centerY, 1.087)}
+                            fill="url(#sandTopGrad)"
+                        />
+                    ))}
+                </g>
+                <g transform="translate(0, 2.2)" opacity="0.34" pointerEvents="none">
+                    {game.hexes.map((h) => (
+                        <polygon key={`hex-bed-${h.id}`} points={expandPolygon(h.polygon, h.centerX, h.centerY, 1.015)} fill="#2a180b" />
                     ))}
                 </g>
 
@@ -600,7 +855,7 @@ export default function HexBoard({
                     const pts = h.polygon.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
                     const innerPts = expandPolygon(h.polygon, h.centerX, h.centerY, 0.94);
                     const isHot = h.numberToken === 6 || h.numberToken === 8;
-                    const isRolled = lastRoll > 0 && h.numberToken === lastRoll && h.id !== game.robberHexId;
+                    const isRollPulsing = Boolean(rollGlow && rollGlow.hexIds.has(h.id));
                     const canRob = validHexSet.has(h.id);
                     const isPendingHex = pending?.kind === 'hex' && pending.id === h.id;
                     const hasChit = h.terrain !== 'Desert' && h.numberToken > 0;
@@ -625,10 +880,20 @@ export default function HexBoard({
                                 <TerrainArt terrain={h.terrain} cx={h.centerX} cy={h.centerY} id={h.id} />
                             </g>
 
-                            <polygon points={innerPts} fill="none" stroke="rgba(255,248,225,0.28)" strokeWidth="1.6" strokeLinejoin="round" pointerEvents="none" />
+                            <polygon points={innerPts} fill="none" stroke="rgba(255,248,225,0.3)" strokeWidth="1.6" strokeLinejoin="round" pointerEvents="none" />
 
-                            {isRolled && (
-                                <polygon points={innerPts} fill="rgba(250, 204, 21, 0.22)" stroke="#fde047" strokeWidth="3.2" strokeLinejoin="round" className="hex-rolled-glow" pointerEvents="none" />
+                            {isRollPulsing && (
+                                <g key={`roll-glow-${rollGlow.seq}-${h.id}`} className="hex-roll-pulse" pointerEvents="none">
+                                    <polygon points={pts} fill="url(#hexGoldGlow)" stroke="none" />
+                                    <polygon
+                                        points={innerPts}
+                                        fill="none"
+                                        stroke="#fde047"
+                                        strokeWidth="4"
+                                        strokeLinejoin="round"
+                                        filter="url(#hexGoldenBloom)"
+                                    />
+                                </g>
                             )}
 
                             {canRob && !isPendingHex && (
@@ -640,34 +905,38 @@ export default function HexBoard({
                             )}
 
                             {h.numberToken > 0 && (
-                                <g transform={`translate(${h.centerX}, ${h.centerY})`} filter="url(#pieceShadow)">
-                                    <circle r="21" fill="var(--chit-bg)" stroke={isRolled ? '#f59e0b' : isHot ? 'var(--chit-hot-border)' : 'var(--chit-border)'} strokeWidth={isRolled ? 3 : isHot ? 2.5 : 2} />
-                                    <circle r="17.5" fill="none" stroke={isHot ? 'var(--chit-hot-ring)' : 'var(--chit-ring)'} strokeWidth="1" />
-                                    <text
-                                        y="4"
-                                        textAnchor="middle"
-                                        fontSize={isHot ? '18' : '16.5'}
-                                        fontWeight="800"
-                                        fontFamily="Plus Jakarta Sans, system-ui, sans-serif"
-                                        fill={isHot ? 'var(--chit-hot-text)' : 'var(--chit-text)'}
+                                <g transform={`translate(${h.centerX}, ${h.centerY})`}>
+                                    {isRollPulsing && (
+                                        <circle
+                                            key={`chit-ring-${rollGlow.seq}-${h.id}`}
+                                            r="22"
+                                            fill="none"
+                                            stroke="#fde047"
+                                            strokeWidth="3.2"
+                                            className="chit-roll-ring"
+                                            pointerEvents="none"
+                                        />
+                                    )}
+                                    <g
+                                        className={isRollPulsing ? 'chit-roll-pop' : undefined}
+                                        filter="url(#pieceShadow)"
                                     >
-                                        {h.numberToken}
-                                    </text>
-                                    <text y="13.5" textAnchor="middle" fontSize="9.5" letterSpacing="1" fill={isHot ? 'var(--chit-hot-text)' : 'var(--chit-pip)'}>
-                                        {'•'.repeat(pips)}
-                                    </text>
-                                </g>
-                            )}
-
-                            {/* Actual Bandit Pawn */}
-                            {h.id === game.robberHexId && (
-                                <g transform={`translate(${h.centerX + robDx}, ${h.centerY + robDy})`} filter="url(#pieceShadow)">
-                                    <ellipse cx="0" cy="11" rx="11.5" ry="5" fill="#1b120b" opacity="0.55" />
-                                    <path d="M-9,10 L-5.5,-3 Q0,-6 5.5,-3 L9,10 Z" fill="#2d2630" stroke="#f0d27a" strokeWidth="1.6" strokeLinejoin="round" />
-                                    <circle cx="0" cy="-8" r="6.2" fill="#2d2630" stroke="#f0d27a" strokeWidth="1.6" />
-                                    <circle cx="-1.5" cy="-9.5" r="1.6" fill="#64748b" opacity="0.55" />
-                                    <circle cx="-1.8" cy="-7.2" r="1.1" fill="#fde047" />
-                                    <circle cx="2" cy="-7.2" r="1.1" fill="#fde047" />
+                                        <circle r="21" fill="var(--chit-bg)" stroke={isRollPulsing ? '#f59e0b' : isHot ? 'var(--chit-hot-border)' : 'var(--chit-border)'} strokeWidth={isRollPulsing ? 3.2 : isHot ? 2.5 : 2} />
+                                        <circle r="17.5" fill="none" stroke={isRollPulsing ? 'rgba(245, 158, 11, 0.55)' : isHot ? 'var(--chit-hot-ring)' : 'var(--chit-ring)'} strokeWidth="1" />
+                                        <text
+                                            y="4"
+                                            textAnchor="middle"
+                                            fontSize={isHot ? '18' : '16.5'}
+                                            fontWeight="800"
+                                            fontFamily="Plus Jakarta Sans, system-ui, sans-serif"
+                                            fill={isHot ? 'var(--chit-hot-text)' : 'var(--chit-text)'}
+                                        >
+                                            {h.numberToken}
+                                        </text>
+                                        <text y="13.5" textAnchor="middle" fontSize="9.5" letterSpacing="1" fill={isHot ? 'var(--chit-hot-text)' : 'var(--chit-pip)'}>
+                                            {'•'.repeat(pips)}
+                                        </text>
+                                    </g>
                                 </g>
                             )}
 
@@ -687,18 +956,51 @@ export default function HexBoard({
                 {game.edges.map((e) => {
                     const va = game.vertices[e.vertexA];
                     const vb = game.vertices[e.vertexB];
+                    const mx = (va.x + vb.x) / 2;
+                    const my = (va.y + vb.y) / 2;
+                    const dx = (vb.x - va.x) / 2;
+                    const dy = (vb.y - va.y) / 2;
                     const clickable = validEdgeSet.has(e.id);
                     const isPendingEdge = pending?.kind === 'edge' && pending.id === e.id;
+                    const isNewRoad = highlightAction?.edgeId === e.id;
                     const col = e.ownerSeat !== null ? OWNER_COLOR(game.players, e.ownerSeat) : null;
                     return (
                         <g key={e.id}>
                             {col && (
-                                <g>
-                                    {/* Offset shadow line instead of SVG objectBoundingBox filter (which hides vertical/horizontal lines!) */}
-                                    <line x1={va.x} y1={va.y + 2.2} x2={vb.x} y2={vb.y + 2.2} stroke="#100904" strokeOpacity="0.45" strokeWidth="14" strokeLinecap="round" />
-                                    <line x1={va.x} y1={va.y} x2={vb.x} y2={vb.y} stroke="#23150a" strokeWidth="12.5" strokeLinecap="round" />
-                                    <line x1={va.x} y1={va.y} x2={vb.x} y2={vb.y} stroke={col} strokeWidth="8" strokeLinecap="round" />
-                                    <line x1={va.x} y1={va.y} x2={vb.x} y2={vb.y} stroke="#ffffff" strokeOpacity="0.34" strokeWidth="2" strokeLinecap="round" />
+                                <g transform={`translate(${mx.toFixed(1)}, ${my.toFixed(1)})`}>
+                                    {isNewRoad && (
+                                        <g key={`road-dust-${highlightAction.sequence ?? e.id}`} pointerEvents="none">
+                                            <line
+                                                x1={-dx}
+                                                y1={-dy}
+                                                x2={dx}
+                                                y2={dy}
+                                                stroke="#fef3c7"
+                                                strokeWidth="19"
+                                                strokeLinecap="round"
+                                                className="road-impact-line"
+                                            />
+                                            <circle r="11" fill="none" stroke="#fde68a" strokeWidth="2.4" className="piece-impact-ring" />
+                                            {DUST_VECTORS.slice(0, 4).map(([vx, vy], idx) => (
+                                                <circle
+                                                    key={idx}
+                                                    r="2.1"
+                                                    fill="#f5e6c8"
+                                                    className="piece-dust-puff"
+                                                    style={{ '--dust-x': `${vx}px`, '--dust-y': `${vy}px` }}
+                                                />
+                                            ))}
+                                        </g>
+                                    )}
+                                    <g
+                                        className={isNewRoad ? 'road-drop-in' : undefined}
+                                    >
+                                        {/* Offset shadow line instead of SVG objectBoundingBox filter (which hides vertical/horizontal lines!) */}
+                                        <line x1={-dx} y1={-dy + 2.2} x2={dx} y2={dy + 2.2} stroke="#100904" strokeOpacity="0.45" strokeWidth="14" strokeLinecap="round" />
+                                        <line x1={-dx} y1={-dy} x2={dx} y2={dy} stroke="#23150a" strokeWidth="12.5" strokeLinecap="round" />
+                                        <line x1={-dx} y1={-dy} x2={dx} y2={dy} stroke={col} strokeWidth="8" strokeLinecap="round" />
+                                        <line x1={-dx} y1={-dy} x2={dx} y2={dy} stroke="#ffffff" strokeOpacity="0.34" strokeWidth="2" strokeLinecap="round" />
+                                    </g>
                                 </g>
                             )}
                             {clickable && (
@@ -733,26 +1035,47 @@ export default function HexBoard({
                     const clickableCity = validCitySet.has(v.id);
                     const kind = clickableCity ? 'city' : 'vertex';
                     const isPendingVert = pending && pending.kind === kind && pending.id === v.id;
+                    const isNewPiece = highlightAction?.vertexId === v.id;
                     const col = v.ownerSeat !== null ? OWNER_COLOR(game.players, v.ownerSeat) : null;
 
                     return (
                         <g key={v.id} transform={`translate(${v.x}, ${v.y})`}>
+                            {col && isNewPiece && (
+                                <g key={`vert-dust-${highlightAction.sequence ?? v.id}`} pointerEvents="none">
+                                    <circle r="11" fill="none" stroke="#fef3c7" strokeWidth="2.6" className="piece-impact-ring" />
+                                    <circle r="8.5" fill="none" stroke={col} strokeWidth="2.2" className="piece-impact-ring piece-impact-ring--accent" />
+                                    {DUST_VECTORS.map(([vx, vy], idx) => (
+                                        <circle
+                                            key={idx}
+                                            cy="4"
+                                            r="2.2"
+                                            fill="#f5e6c8"
+                                            className="piece-dust-puff"
+                                            style={{ '--dust-x': `${vx}px`, '--dust-y': `${vy}px` }}
+                                        />
+                                    ))}
+                                </g>
+                            )}
                             {col && !v.isCity && (
-                                <g filter="url(#pieceShadow)">
-                                    <polygon points="0,-13.5 11,-4 11,10.5 -11,10.5 -11,-4" fill={col} stroke="#23150a" strokeWidth="2.3" strokeLinejoin="round" />
-                                    <polygon points="0,-13.5 11,-4 0,-4" fill="#000" opacity="0.2" />
-                                    <line x1="-8" y1="-3" x2="-1" y2="-9.5" stroke="#fff" strokeOpacity="0.4" strokeWidth="1.5" strokeLinecap="round" />
-                                    <rect x="-2.8" y="3" width="5.6" height="7.5" rx="0.8" fill="#23150a" opacity="0.32" />
+                                <g className={isNewPiece ? 'piece-drop-in' : undefined}>
+                                    <g filter="url(#pieceShadow)">
+                                        <polygon points="0,-13.5 11,-4 11,10.5 -11,10.5 -11,-4" fill={col} stroke="#23150a" strokeWidth="2.3" strokeLinejoin="round" />
+                                        <polygon points="0,-13.5 11,-4 0,-4" fill="#000" opacity="0.2" />
+                                        <line x1="-8" y1="-3" x2="-1" y2="-9.5" stroke="#fff" strokeOpacity="0.4" strokeWidth="1.5" strokeLinecap="round" />
+                                        <rect x="-2.8" y="3" width="5.6" height="7.5" rx="0.8" fill="#23150a" opacity="0.32" />
+                                    </g>
                                 </g>
                             )}
                             {col && v.isCity && (
-                                <g filter="url(#pieceShadow)">
-                                    <polygon points="-14.5,11.5 -14.5,-2.5 -4,-2.5 -4,-13 5,-20 14,-13 14,11.5" fill={col} stroke="#23150a" strokeWidth="2.4" strokeLinejoin="round" />
-                                    <polygon points="5,-20 14,-13 14,11.5 5,11.5" fill="#000" opacity="0.2" />
-                                    <line x1="-12" y1="-0.5" x2="-5" y2="-0.5" stroke="#fff" strokeOpacity="0.35" strokeWidth="1.4" />
-                                    <rect x="-10" y="3" width="5" height="4.5" rx="0.6" fill="#fef3c7" opacity="0.65" />
-                                    <rect x="2.5" y="4" width="5.5" height="7.5" rx="0.8" fill="#23150a" opacity="0.35" />
-                                    <circle cx="5" cy="-12" r="2.2" fill="#fef3c7" opacity="0.7" />
+                                <g className={isNewPiece ? 'piece-drop-in' : undefined}>
+                                    <g filter="url(#pieceShadow)">
+                                        <polygon points="-14.5,11.5 -14.5,-2.5 -4,-2.5 -4,-13 5,-20 14,-13 14,11.5" fill={col} stroke="#23150a" strokeWidth="2.4" strokeLinejoin="round" />
+                                        <polygon points="5,-20 14,-13 14,11.5 5,11.5" fill="#000" opacity="0.2" />
+                                        <line x1="-12" y1="-0.5" x2="-5" y2="-0.5" stroke="#fff" strokeOpacity="0.35" strokeWidth="1.4" />
+                                        <rect x="-10" y="3" width="5" height="4.5" rx="0.6" fill="#fef3c7" opacity="0.65" />
+                                        <rect x="2.5" y="4" width="5.5" height="7.5" rx="0.8" fill="#23150a" opacity="0.35" />
+                                        <circle cx="5" cy="-12" r="2.2" fill="#fef3c7" opacity="0.7" />
+                                    </g>
                                 </g>
                             )}
                             {(clickableSettle || clickableCity) && (
@@ -784,11 +1107,46 @@ export default function HexBoard({
                     );
                 })}
 
+                {/* Persistent Bandit/Robber Pawn (smooth CSS transform glide) */}
+                {robberHex && (
+                    <g
+                        className="bandit-pawn-glide"
+                        style={{ transform: `translate(${robberX.toFixed(1)}px, ${robberY.toFixed(1)}px)` }}
+                        pointerEvents="none"
+                    >
+                        {robberMoveSeq > 0 && (
+                            <circle
+                                key={`bandit-land-${robberMoveSeq}`}
+                                cy="10"
+                                r="11"
+                                fill="none"
+                                stroke="#f0d27a"
+                                strokeWidth="2.2"
+                                className="bandit-land-ring"
+                            />
+                        )}
+                        <g
+                            key={`bandit-hop-${robberMoveSeq}`}
+                            className={robberMoveSeq > 0 ? 'bandit-pawn-hop' : undefined}
+                        >
+                            <g filter="url(#pieceShadow)">
+                                <ellipse cx="0" cy="11" rx="11.5" ry="5" fill="#1b120b" opacity="0.55" />
+                                <path d="M-9,10 L-5.5,-3 Q0,-6 5.5,-3 L9,10 Z" fill="#2d2630" stroke="#f0d27a" strokeWidth="1.6" strokeLinejoin="round" />
+                                <circle cx="0" cy="-8" r="6.2" fill="#2d2630" stroke="#f0d27a" strokeWidth="1.6" />
+                                <circle cx="-1.5" cy="-9.5" r="1.6" fill="#64748b" opacity="0.55" />
+                                <circle cx="-1.8" cy="-7.2" r="1.1" fill="#fde047" />
+                                <circle cx="2" cy="-7.2" r="1.1" fill="#fde047" />
+                            </g>
+                        </g>
+                    </g>
+                )}
+
                 {/* Recent Move Spatial Highlight (non-blocking) */}
                 {highlightAction && (
                     <g key={`hl-${highlightAction.sequence}`} pointerEvents="none">
-                        {highlightAction.edgeId != null && game.edges[highlightAction.edgeId] && (() => {
-                            const ed = game.edges[highlightAction.edgeId];
+                        {highlightAction.edgeId != null && (() => {
+                            const ed = game.edges.find((edge) => edge.id === highlightAction.edgeId);
+                            if (!ed) return null;
                             const va = game.vertices[ed.vertexA];
                             const vb = game.vertices[ed.vertexB];
                             return (
@@ -804,8 +1162,9 @@ export default function HexBoard({
                                 />
                             );
                         })()}
-                        {highlightAction.vertexId != null && game.vertices[highlightAction.vertexId] && (() => {
-                            const vt = game.vertices[highlightAction.vertexId];
+                        {highlightAction.vertexId != null && (() => {
+                            const vt = game.vertices.find((vert) => vert.id === highlightAction.vertexId);
+                            if (!vt) return null;
                             return (
                                 <g transform={`translate(${vt.x}, ${vt.y})`}>
                                     <circle r="22" fill="none" stroke="#fde047" strokeWidth="3.2" className="recent-move-ring" />
@@ -813,8 +1172,9 @@ export default function HexBoard({
                                 </g>
                             );
                         })()}
-                        {highlightAction.hexId != null && game.hexes[highlightAction.hexId] && (() => {
-                            const hx = game.hexes[highlightAction.hexId];
+                        {highlightAction.hexId != null && (() => {
+                            const hx = game.hexes.find((hex) => hex.id === highlightAction.hexId);
+                            if (!hx) return null;
                             return (
                                 <g transform={`translate(${hx.centerX}, ${hx.centerY})`}>
                                     <circle r="30" fill="none" stroke="#f59e0b" strokeWidth="3.5" className="recent-move-ring" />
@@ -824,37 +1184,52 @@ export default function HexBoard({
                     </g>
                 )}
 
-                {/* Floating Resource Payout Badges */}
+                {/* Floating Resource Payout Badges (~1.6s rise & fade) */}
                 {payoutBadges.length > 0 && (
                     <g className="payout-overlay" pointerEvents="none">
                         {payoutBadges.map((b) => (
                             <g key={b.key} transform={`translate(${b.x.toFixed(1)}, ${b.y.toFixed(1)})`}>
-                                <g className="payout-float" filter="url(#pieceShadow)">
-                                    <rect
-                                        x="-21"
-                                        y="-11"
-                                        width="42"
-                                        height="22"
-                                        rx="11"
-                                        fill="#2c1a0f"
-                                        fillOpacity="0.94"
-                                        stroke={b.color}
-                                        strokeWidth="2"
-                                    />
-                                    <g transform="translate(-15, -7)">
-                                        <ResourceIcon type={b.resource} size={14} />
+                                <g
+                                    className="fx-payout-rise"
+                                    style={b.delayMs ? { animationDelay: `${b.delayMs}ms` } : undefined}
+                                >
+                                    <g filter="url(#pieceShadow)">
+                                        <rect
+                                            x="-24"
+                                            y="-12.5"
+                                            width="48"
+                                            height="25"
+                                            rx="12.5"
+                                            fill="var(--fx-badge-bg)"
+                                            fillOpacity="0.95"
+                                            stroke={b.color}
+                                            strokeWidth="2.2"
+                                        />
+                                        <rect
+                                            x="-22.2"
+                                            y="-10.7"
+                                            width="44.4"
+                                            height="21.4"
+                                            rx="10.7"
+                                            fill="none"
+                                            stroke="var(--fx-badge-border-hi)"
+                                            strokeWidth="0.9"
+                                        />
+                                        <g transform="translate(-17.5, -7.5)">
+                                            <ResourceIcon type={b.resource} size={15} />
+                                        </g>
+                                        <text
+                                            x="9"
+                                            y="4.2"
+                                            textAnchor="middle"
+                                            fontSize="11.5"
+                                            fontWeight="800"
+                                            fontFamily="Plus Jakarta Sans, system-ui, sans-serif"
+                                            fill={b.amount >= 2 ? 'var(--fx-badge-text-city)' : 'var(--fx-badge-text)'}
+                                        >
+                                            +{b.amount}
+                                        </text>
                                     </g>
-                                    <text
-                                        x="8"
-                                        y="4"
-                                        textAnchor="middle"
-                                        fontSize="11"
-                                        fontWeight="900"
-                                        fontFamily="Nunito, sans-serif"
-                                        fill="#fef08a"
-                                    >
-                                        +{b.amount}
-                                    </text>
                                 </g>
                             </g>
                         ))}

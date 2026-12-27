@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { apiFetch } from '../api.js';
 import { isMuted, toggleMute } from '../sound.js';
 import SettlerAvatar, { CHARACTERS } from './SettlerAvatar.jsx';
+import './hub-fx.css';
 import {
     CrestLogo,
     CrownIcon,
@@ -27,6 +28,33 @@ import {
     DiceIcon,
     ArrowLeftIcon
 } from './Icons.jsx';
+
+const HUB_STARS = [
+    { left: 6, top: 10, size: 2, duration: 4.2, delay: -1.1, bright: false },
+    { left: 12, top: 24, size: 2.8, duration: 5.4, delay: -2.8, bright: true },
+    { left: 17, top: 14, size: 1.8, duration: 3.8, delay: -0.4, bright: false },
+    { left: 22, top: 34, size: 2.2, duration: 4.9, delay: -3.2, bright: false },
+    { left: 27, top: 8, size: 2, duration: 5.1, delay: -1.7, bright: false },
+    { left: 31, top: 22, size: 1.8, duration: 3.6, delay: -2.1, bright: false },
+    { left: 36, top: 13, size: 3, duration: 5.8, delay: -0.8, bright: true },
+    { left: 41, top: 29, size: 1.8, duration: 4.4, delay: -3.5, bright: false },
+    { left: 46, top: 9, size: 2, duration: 4.7, delay: -1.9, bright: false },
+    { left: 52, top: 18, size: 2.2, duration: 5.2, delay: -2.6, bright: false },
+    { left: 57, top: 7, size: 1.8, duration: 3.9, delay: -0.5, bright: false },
+    { left: 62, top: 26, size: 2.8, duration: 5.6, delay: -3.1, bright: true },
+    { left: 67, top: 12, size: 2, duration: 4.1, delay: -1.4, bright: false },
+    { left: 73, top: 21, size: 1.8, duration: 4.8, delay: -2.3, bright: false },
+    { left: 78, top: 9, size: 2.4, duration: 5.3, delay: -0.9, bright: false },
+    { left: 83, top: 31, size: 2, duration: 4.3, delay: -3.7, bright: false },
+    { left: 88, top: 15, size: 3, duration: 6.1, delay: -1.8, bright: true },
+    { left: 93, top: 25, size: 1.8, duration: 3.7, delay: -2.9, bright: false },
+    { left: 9, top: 41, size: 1.8, duration: 4.6, delay: -0.6, bright: false },
+    { left: 24, top: 46, size: 2, duration: 5.0, delay: -2.4, bright: false },
+    { left: 39, top: 40, size: 1.8, duration: 4.0, delay: -1.2, bright: false },
+    { left: 55, top: 36, size: 2, duration: 4.5, delay: -3.0, bright: false },
+    { left: 71, top: 42, size: 2.2, duration: 5.5, delay: -1.5, bright: false },
+    { left: 85, top: 45, size: 1.8, duration: 4.1, delay: -2.0, bright: false }
+];
 
 function botTierLabel(diff) {
     if (diff === 'Easy' || diff === 0) return 'Rookie';
@@ -357,8 +385,48 @@ export default function LobbyView({
         <div className={`party-hub ${screen === 'play' ? 'is-play-screen' : ''}`}>
             {/* Scenic full-bleed island & ocean vista */}
             <div className="hub-backdrop" aria-hidden="true">
+                <div className="hub-stars">
+                    {HUB_STARS.map((st, idx) => (
+                        <span
+                            key={idx}
+                            className={`hub-star ${st.bright ? 'is-bright' : ''}`}
+                            style={{
+                                left: `${st.left}%`,
+                                top: `${st.top}%`,
+                                '--star-size': `${st.size}px`,
+                                '--twinkle-dur': `${st.duration}s`,
+                                '--twinkle-delay': `${st.delay}s`
+                            }}
+                        />
+                    ))}
+                </div>
                 <div className="hub-sun" />
-                <div className="hub-clouds" />
+                <div className="hub-clouds">
+                    <svg className="hub-cloud hub-cloud-1" viewBox="0 0 220 68" fill="none">
+                        <path d="M18 54 C6 54 2 44 10 37 C14 33 21 32 27 33 C31 19 46 11 63 14 C74 4 95 2 110 11 C124 6 144 10 153 23 C166 21 180 28 184 39 C197 39 208 45 206 54 Z" />
+                    </svg>
+                    <svg className="hub-cloud hub-cloud-2" viewBox="0 0 180 56" fill="none">
+                        <path d="M14 45 C5 45 3 37 10 31 C16 26 24 27 30 28 C36 16 52 10 68 15 C81 6 102 8 113 19 C126 17 141 23 146 33 C158 33 168 38 166 45 Z" />
+                    </svg>
+                    <svg className="hub-cloud hub-cloud-3" viewBox="0 0 240 70" fill="none">
+                        <path d="M22 56 C9 56 5 46 14 39 C20 34 29 34 36 35 C42 20 60 12 78 16 C92 5 117 4 134 15 C149 10 170 15 179 28 C194 26 209 33 214 43 C226 43 234 49 231 56 Z" />
+                    </svg>
+                    <svg className="hub-cloud hub-cloud-4" viewBox="0 0 160 50" fill="none">
+                        <path d="M12 40 C4 40 2 33 9 28 C15 24 23 25 28 26 C35 15 50 10 64 15 C76 8 95 10 104 20 C116 19 128 25 132 32 C143 32 150 35 148 40 Z" />
+                    </svg>
+                </div>
+                <div className="hub-water-shimmer" />
+                <div className="hub-sailboat-track">
+                    <svg className="hub-sailboat-svg" viewBox="0 0 96 74" fill="none">
+                        <ellipse className="hub-sail-wake" cx="48" cy="64" rx="30" ry="3" />
+                        <path className="hub-sail-flag" d="M47 10 L58 12.5 L47 15 Z" />
+                        <rect className="hub-sail-mast" x="45.5" y="10" width="2.4" height="41" rx="1" />
+                        <path className="hub-sail-main" d="M45.5 15 C35 24 27 36 25 46 C33 45 40 45.5 45.5 46.5 Z" />
+                        <path className="hub-sail-jib" d="M48 18 C61 26 72 36 78 47 C68 46.5 58 46.5 48 47.5 Z" />
+                        <path className="hub-sail-hull" d="M17 48 L27 48 L29 51 L78 51 L83 47 L80 54 C75 60 68 62 59 62 L32 62 C23 62 18 57 17 48 Z" />
+                        <circle className="hub-sail-lantern" cx="23.5" cy="51.2" r="1.7" />
+                    </svg>
+                </div>
                 <svg className="hub-horizon-svg" viewBox="0 0 1440 420" preserveAspectRatio="none">
                     <path d="M0,255 Q220,165 430,240 T900,235 T1440,210 L1440,420 L0,420 Z" className="hub-hill-far" />
                     <path d="M0,295 Q300,215 620,285 T1220,260 L1440,280 L1440,420 L0,420 Z" className="hub-hill-mid" />
@@ -484,7 +552,7 @@ export default function LobbyView({
                         )}
 
                         <div className={`hub-stage-lineup count-${displayLineup.length}`}>
-                            {displayLineup.map((item) => {
+                            {displayLineup.map((item, idx) => {
                                 if (item.kind === 'member') {
                                     const s = item.slot;
                                     const isSeatHost = lobby ? s.userId === lobby.hostUserId : item.slotIndex === 0;
@@ -498,7 +566,7 @@ export default function LobbyView({
                                     return (
                                         <div
                                             key={item.key}
-                                            className={`hub-member-slot ${isSeatHost ? 'is-leader' : ''} ${s.isBot ? 'is-bot' : ''}`}
+                                            className={`hub-member-slot is-filled hub-slot-${idx} ${isSeatHost ? 'is-leader' : ''} ${s.isBot ? 'is-bot' : ''}`}
                                         >
                                             <div className="hub-nameplate">
                                                 <span className="hub-member-name">
@@ -645,10 +713,6 @@ export default function LobbyView({
                     {/* Bottom Action Bar */}
                     <footer className="hub-bottom-bar">
                         <div className="hub-bottom-left">
-                            <button type="button" className="wood-btn hub-bottom-sec" onClick={() => setActiveModal('tables')}>
-                                <PieceIcon type="settlement" color="#f2cf70" size={16} />
-                                <span>Tables</span>
-                            </button>
                             {lobby && (
                                 <button
                                     type="button"
@@ -659,14 +723,16 @@ export default function LobbyView({
                                 </button>
                             )}
                         </div>
-                        <button
-                            type="button"
-                            className="hub-play-cta"
-                            onClick={() => setScreen('play')}
-                        >
-                            <span>PLAY</span>
-                            <DiceIcon size={20} />
-                        </button>
+                        <div className="hub-play-wrap">
+                            <button
+                                type="button"
+                                className="hub-play-cta"
+                                onClick={() => setScreen('play')}
+                            >
+                                <span>PLAY</span>
+                                <DiceIcon size={20} />
+                            </button>
+                        </div>
                     </footer>
                 </>
             ) : (

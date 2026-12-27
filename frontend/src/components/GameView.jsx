@@ -6,12 +6,20 @@ import {
     toggleMute,
     playDiceRoll,
     playBuild,
+    playBuildRoad,
+    playBuildSettlement,
+    playBuildCity,
+    playBandit,
+    playAwardHorn,
+    playDevCard,
     playResourceGain,
     playYourTurn,
     playTradePing,
     playChatPing
 } from '../sound.js';
 import HexBoard from './HexBoard.jsx';
+import { SettlerPortrait } from './SettlerAvatar.jsx';
+import './game-fx.css';
 import {
     ResourceIcon,
     PieceIcon,
@@ -84,6 +92,17 @@ function isNarrowViewport() {
     return typeof window !== 'undefined' && window.innerWidth <= 960;
 }
 
+function prefersReducedMotion() {
+    return typeof window !== 'undefined'
+        && typeof window.matchMedia === 'function'
+        && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+function randomDieFace(prev = 0) {
+    const face = 1 + Math.floor(Math.random() * 6);
+    return face === prev ? ((face % 6) + 1) : face;
+}
+
 export default function GameView({ game, hub, chat, onLeave, onRematch, onError, onShowScoreboard }) {
     const [tab, setTab] = useState('trade'); // trade | dev | log
     const [isViewportMobile, setIsViewportMobile] = useState(() => isNarrowViewport());
@@ -91,6 +110,7 @@ export default function GameView({ game, hub, chat, onLeave, onRematch, onError,
     const isMobile = isViewportMobile || previewMobile;
     const [drawerOpen, setDrawerOpen] = useState(() => !isNarrowViewport());
     const [buildMode, setBuildMode] = useState(null); // null | road | settlement | city
+    const [hoveredBuild, setHoveredBuild] = useState(null); // null | road | settlement | city | dev
     const [giveRes, setGiveRes] = useState(DEFAULT_GIVE_RES);
     const [recvRes, setRecvRes] = useState(DEFAULT_RECV_RES);
     const [offerGive, setOfferGive] = useState(EMPTY_RES);
@@ -107,6 +127,9 @@ export default function GameView({ game, hub, chat, onLeave, onRematch, onError,
     const [actionFeed, setActionFeed] = useState(null);
     const [vpPop, setVpPop] = useState(null);
     const [dicePop, setDicePop] = useState(false);
+    const [diceRolling, setDiceRolling] = useState(false);
+    const [tumbleDice, setTumbleDice] = useState(null);
+    const [bigMoment, setBigMoment] = useState(null);
     const [muted, setMutedState] = useState(() => isMuted());
     const [resolvedTheme, setResolvedTheme] = useState(() => getResolvedTheme());
 
@@ -122,6 +145,72 @@ export default function GameView({ game, hub, chat, onLeave, onRematch, onError,
     const lastSeatRef = useRef(game.currentSeat);
     const lastTradeIdsRef = useRef(new Set((game.activeTrades || []).map((t) => t.id)));
     const lastPhaseRef = useRef(game.phase);
+    const latestGameRef = useRef(game);
+    latestGameRef.current = game;
+    const lastAwardsRef = useRef({
+        gameId: game.gameId,
+        lr: game.longestRoadSeat ?? null,
+        la: game.largestArmySeat ?? null
+    });
+    const lastHornActionSeqRef = useRef(0);
+    const matchPointAnnouncedRef = useRef({ gameId: null, keys: new Set() });
+    const bigMomentQueueRef = useRef([]);
+    const bigMomentTimerRef = useRef(null);
+    const bigMomentActiveRef = useRef(false);
+    const bigMomentIdRef = useRef(0);
+
+    function clearBigMoments() {
+        if (bigMomentTimerRef.current) {
+            clearTimeout(bigMomentTimerRef.current);
+            bigMomentTimerRef.current = null;
+        }
+        bigMomentQueueRef.current = [];
+        bigMomentActiveRef.current = false;
+        setBigMoment(null);
+    }
+
+    function drainBigMomentQueue() {
+        if (bigMomentActiveRef.current) return;
+        const next = bigMomentQueueRef.current.shift();
+        if (!next) {
+            setBigMoment(null);
+            return;
+        }
+        bigMomentActiveRef.current = true;
+        setBigMoment(next);
+        bigMomentTimerRef.current = setTimeout(() => {
+            bigMomentActiveRef.current = false;
+            setBigMoment(null);
+            if (bigMomentQueueRef.current.length > 0) {
+                bigMomentTimerRef.current = setTimeout(() => {
+                    drainBigMomentQueue();
+                }, 90);
+            } else {
+                bigMomentTimerRef.current = null;
+            }
+        }, 1700);
+    }
+
+    function enqueueBigMoment(moment) {
+        if (bigMomentQueueRef.current.length >= 2) return;
+        bigMomentQueueRef.current.push({
+            ...moment,
+            id: ++bigMomentIdRef.current
+        });
+        drainBigMomentQueue();
+    }
+
+    useEffect(() => () => clearBigMoments(), []);
+
+    useEffect(() => {
+        clearBigMoments();
+        lastSeqRef.current = game.rollSequence || 0;
+        lastActionSeqRef.current = game.lastAction?.sequence || 0;
+        lastHornActionSeqRef.current = 0;
+        setHoveredBuild(null);
+        setDiceRolling(false);
+        setTumbleDice(null);
+    }, [game.gameId]);
 
     const me = game.players.find((p) => p.seat === game.mySeat);
     const isViewingChat = drawerOpen && tab === 'log';
@@ -171,20 +260,68 @@ export default function GameView({ game, hub, chat, onLeave, onRematch, onError,
         if (needDiscard) setDiscardMap(EMPTY_RES());
     }, [needDiscard, game.gameId, game.rollSequence]);
 
-    // Trigger subtle +N gain pop on your resource cards when a new roll pays out
+    // Trigger animated dice tumble (~0.42s), Bandit SFX/banner on 7, and +N gain pops
     useEffect(() => {
-        const seq = game.rollSequence || 0;
+        const g = latestGameRef.current;
+        const seq = g.rollSequence || 0;
         if (seq <= lastSeqRef.current) {
             lastSeqRef.current = seq;
             return;
         }
         lastSeqRef.current = seq;
-        setDicePop(true);
         playDiceRoll();
-        const diceTimer = setTimeout(() => setDicePop(false), 650);
+
+        const rolledSum = (g.lastDie1 || 0) + (g.lastDie2 || 0);
+        const isBanditRoll = rolledSum === 7 && g.lastAction?.kind === 'RollDice';
+        const reduced = prefersReducedMotion();
+        const roller = g.players.find((p) => p.seat === g.currentSeat);
+
+        let tumbleInterval = null;
+        let tumbleStopTimer = null;
+        let diceTimer = null;
+        let banditSfxTimer = null;
+
+        if (!reduced && g.lastDie1 > 0) {
+            setDiceRolling(true);
+            setDicePop(false);
+            let prev1 = g.lastDie1;
+            let prev2 = g.lastDie2;
+            const nextFace = () => {
+                prev1 = randomDieFace(prev1);
+                prev2 = randomDieFace(prev2);
+                setTumbleDice({ d1: prev1, d2: prev2 });
+            };
+            nextFace();
+            tumbleInterval = setInterval(nextFace, 70);
+            tumbleStopTimer = setTimeout(() => {
+                if (tumbleInterval) clearInterval(tumbleInterval);
+                tumbleInterval = null;
+                setTumbleDice(null);
+                setDiceRolling(false);
+                setDicePop(true);
+                diceTimer = setTimeout(() => setDicePop(false), 380);
+            }, 420);
+        } else {
+            setDiceRolling(false);
+            setTumbleDice(null);
+            setDicePop(true);
+            diceTimer = setTimeout(() => setDicePop(false), 520);
+        }
+
+        if (isBanditRoll) {
+            banditSfxTimer = setTimeout(() => playBandit(), reduced ? 0 : 180);
+            enqueueBigMoment({
+                tone: 'bandit',
+                icon: 'bandit',
+                title: 'Bandit Strikes!',
+                subtitle: `${g.lastAction?.playerName || roller?.name || 'A settler'} rolled 7 — Move the Bandit`,
+                color: g.lastAction?.playerColor || roller?.color
+            });
+        }
+
         const gains = {};
-        (game.lastPayouts || []).forEach((p) => {
-            if (p.seat === game.mySeat && p.amount > 0) {
+        (g.lastPayouts || []).forEach((p) => {
+            if (p.seat === g.mySeat && p.amount > 0) {
                 gains[p.resource] = (gains[p.resource] || 0) + p.amount;
             }
         });
@@ -195,14 +332,17 @@ export default function GameView({ game, hub, chat, onLeave, onRematch, onError,
             popTimer = setTimeout(() => setHandPops((cur) => (cur?.seq === seq ? null : cur)), 1900);
         }
         return () => {
-            clearTimeout(diceTimer);
+            if (tumbleInterval) clearInterval(tumbleInterval);
+            if (tumbleStopTimer) clearTimeout(tumbleStopTimer);
+            if (diceTimer) clearTimeout(diceTimer);
+            if (banditSfxTimer) clearTimeout(banditSfxTimer);
             if (popTimer) clearTimeout(popTimer);
         };
-    }, [game.rollSequence, game.lastPayouts, game.mySeat]);
+    }, [game.rollSequence]);
 
-    // Show non-blocking Move Feed pill and VP gain flash whenever any player acts
+    // Show non-blocking Move Feed pill, layered SFX, Dev Card banners, and VP gain flash
     useEffect(() => {
-        const la = game.lastAction;
+        const la = latestGameRef.current.lastAction;
         if (!la || la.sequence <= lastActionSeqRef.current) {
             if (la) lastActionSeqRef.current = la.sequence;
             return;
@@ -215,9 +355,55 @@ export default function GameView({ game, hub, chat, onLeave, onRematch, onError,
             setActionFeed(la);
             feedTimer = setTimeout(() => setActionFeed((cur) => (cur?.sequence === la.sequence ? null : cur)), 3200);
         }
-        if (['PlaceSetupSettlement', 'PlaceSetupRoad', 'BuildSettlement', 'BuildCity', 'BuildRoad', 'BuildRoadBuilding'].includes(la.kind)) {
+
+        if (la.kind === 'BuildRoad' || la.kind === 'PlaceSetupRoad' || la.kind === 'BuildRoadBuilding') {
+            playBuildRoad();
+        } else if (la.kind === 'BuildSettlement' || la.kind === 'PlaceSetupSettlement') {
+            playBuildSettlement();
+        } else if (la.kind === 'BuildCity') {
+            playBuildCity();
+        } else if (la.kind === 'BuyDevCard' || la.kind === 'PlayDevCard') {
+            playDevCard();
+        } else if (la.kind === 'MoveRobber' || la.kind === 'Steal') {
+            playBandit();
+        } else if (la.kind === 'Build') {
             playBuild();
         }
+
+        const summary = la.summary || '';
+        if ((summary.includes('Longest Road') || summary.includes('Largest Force')) && lastHornActionSeqRef.current !== la.sequence) {
+            lastHornActionSeqRef.current = la.sequence;
+            playAwardHorn();
+        }
+
+        if (la.kind === 'PlayDevCard') {
+            if (summary.includes('Road Crew')) {
+                enqueueBigMoment({
+                    tone: 'dev',
+                    icon: 'road',
+                    title: 'Road Crew!',
+                    subtitle: `${la.playerName} builds 2 free roads`,
+                    color: la.playerColor
+                });
+            } else if (summary.includes('Harvest Boon')) {
+                enqueueBigMoment({
+                    tone: 'dev',
+                    icon: 'dev',
+                    title: 'Harvest Boon!',
+                    subtitle: `${la.playerName} draws 2 resources from the Bank`,
+                    color: la.playerColor
+                });
+            } else if (summary.includes('claimed all')) {
+                enqueueBigMoment({
+                    tone: 'dev',
+                    icon: 'dev',
+                    title: 'Monopoly!',
+                    subtitle: `${la.playerName} ${summary}`,
+                    color: la.playerColor
+                });
+            }
+        }
+
         if (la.vpDelta > 0) {
             setVpPop({ sequence: la.sequence, seat: la.seat, delta: la.vpDelta });
             vpTimer = setTimeout(() => setVpPop((cur) => (cur?.sequence === la.sequence ? null : cur)), 2700);
@@ -226,7 +412,86 @@ export default function GameView({ game, hub, chat, onLeave, onRematch, onError,
             if (feedTimer) clearTimeout(feedTimer);
             if (vpTimer) clearTimeout(vpTimer);
         };
-    }, [game.lastAction]);
+    }, [game.lastAction?.sequence]);
+
+    // Award banners & horn fanfare when Longest Road or Largest Force changes hands
+    useEffect(() => {
+        const curLR = game.longestRoadSeat ?? null;
+        const curLA = game.largestArmySeat ?? null;
+        if (lastAwardsRef.current.gameId !== game.gameId) {
+            lastAwardsRef.current = { gameId: game.gameId, lr: curLR, la: curLA };
+            return;
+        }
+        const actionSeq = game.lastAction?.sequence || -1;
+        let shouldPlayHorn = false;
+
+        if (curLR !== null && curLR !== lastAwardsRef.current.lr) {
+            const holder = game.players.find((p) => p.seat === curLR);
+            shouldPlayHorn = true;
+            enqueueBigMoment({
+                tone: 'award',
+                icon: 'road',
+                title: 'Longest Road Claimed (+2 VP)',
+                subtitle: `${holder?.name || 'A settler'} controls the longest trade route`,
+                color: holder?.color
+            });
+        }
+        if (curLA !== null && curLA !== lastAwardsRef.current.la) {
+            const holder = game.players.find((p) => p.seat === curLA);
+            shouldPlayHorn = true;
+            enqueueBigMoment({
+                tone: 'award',
+                icon: 'sword',
+                title: 'Largest Force Claimed (+2 VP)',
+                subtitle: `${holder?.name || 'A settler'} commands the Largest Force`,
+                color: holder?.color
+            });
+        }
+        if (shouldPlayHorn && lastHornActionSeqRef.current !== actionSeq) {
+            lastHornActionSeqRef.current = actionSeq;
+            playAwardHorn();
+        }
+        lastAwardsRef.current = { gameId: game.gameId, lr: curLR, la: curLA };
+    }, [game.gameId, game.longestRoadSeat, game.largestArmySeat, game.players, game.lastAction?.sequence]);
+
+    // Match Point! banner once per seat & threshold (8 or 9 public VP) per gameId
+    useEffect(() => {
+        if (matchPointAnnouncedRef.current.gameId !== game.gameId) {
+            const seeded = new Set();
+            (game.players || []).forEach((p) => {
+                const pubVp = p.publicVp ?? 0;
+                if (pubVp >= 8) seeded.add(`${p.seat}:8`);
+                if (pubVp >= 9) seeded.add(`${p.seat}:9`);
+            });
+            matchPointAnnouncedRef.current = { gameId: game.gameId, keys: seeded };
+            return;
+        }
+        if (game.phase === 'GameOver') return;
+        const { keys } = matchPointAnnouncedRef.current;
+        (game.players || []).forEach((p) => {
+            const pubVp = p.publicVp ?? 0;
+            if (pubVp >= 9 && pubVp < 10 && !keys.has(`${p.seat}:9`)) {
+                keys.add(`${p.seat}:8`);
+                keys.add(`${p.seat}:9`);
+                enqueueBigMoment({
+                    tone: 'matchpoint',
+                    icon: 'trophy',
+                    title: 'Match Point!',
+                    subtitle: `${p.name} reaches 9 VP — 1 point from victory`,
+                    color: p.color
+                });
+            } else if (pubVp === 8 && !keys.has(`${p.seat}:8`)) {
+                keys.add(`${p.seat}:8`);
+                enqueueBigMoment({
+                    tone: 'matchpoint',
+                    icon: 'trophy',
+                    title: 'Match Point!',
+                    subtitle: `${p.name} reaches 8 VP — closing in on victory`,
+                    color: p.color
+                });
+            }
+        });
+    }, [game.gameId, game.players, game.phase]);
 
     // Live AFK turn countdown from server UTC deadline
     useEffect(() => {
@@ -394,6 +659,27 @@ export default function GameView({ game, hub, chat, onLeave, onRematch, onError,
 
     const canBuildPhase = isMyTurn && game.phase === 'MainTurn';
     const canPlayDevPhase = isMyTurn && !game.playedDevCardThisTurn && (game.phase === 'RollDice' || game.phase === 'MainTurn');
+    const activeCostKey = hoveredBuild || buildMode;
+    const activeCost = activeCostKey ? BUILD_COSTS[activeCostKey] : null;
+    const displayDie1 = diceRolling && tumbleDice ? tumbleDice.d1 : game.lastDie1;
+    const displayDie2 = diceRolling && tumbleDice ? tumbleDice.d2 : game.lastDie2;
+    const displaySum = displayDie1 > 0 ? displayDie1 + displayDie2 : 0;
+    const showHotSeven = !diceRolling && lastSum === 7;
+
+    useEffect(() => {
+        if (!canBuildPhase) {
+            setHoveredBuild(null);
+        }
+    }, [canBuildPhase]);
+
+    function buildHoverProps(key) {
+        return {
+            onMouseEnter: () => setHoveredBuild(key),
+            onMouseLeave: () => setHoveredBuild((cur) => (cur === key ? null : cur)),
+            onFocus: () => setHoveredBuild(key),
+            onBlur: () => setHoveredBuild((cur) => (cur === key ? null : cur))
+        };
+    }
     const bankRate = me?.bestPortRates?.[giveRes] ?? 4;
     const canMaritime = canBuildPhase && (myHand[giveRes] ?? 0) >= bankRate && (game.bank?.[recvRes] ?? 0) > 0 && giveRes !== recvRes;
     const offerGiveSum = sumResources(offerGive);
@@ -606,12 +892,12 @@ export default function GameView({ game, hub, chat, onLeave, onRematch, onError,
                 </div>
 
                 {/* Center Dice Tray */}
-                <div className={`dice-tray ${dicePop ? 'dice-pop' : ''}`}>
-                    {game.lastDie1 > 0 ? (
+                <div className={`dice-tray ${diceRolling ? 'dice-rolling' : ''} ${dicePop ? 'dice-pop' : ''}`}>
+                    {displayDie1 > 0 ? (
                         <>
-                            <DieFace value={game.lastDie1} size={28} hot={lastSum === 7} />
-                            <DieFace value={game.lastDie2} size={28} hot={lastSum === 7} />
-                            <span className={`dice-sum ${lastSum === 7 ? 'hot' : ''}`}>{lastSum}</span>
+                            <DieFace value={displayDie1} size={28} hot={showHotSeven} />
+                            <DieFace value={displayDie2} size={28} hot={showHotSeven} />
+                            <span className={`dice-sum ${showHotSeven ? 'hot' : ''}`}>{displaySum}</span>
                         </>
                     ) : (
                         <span className="dice-waiting">—</span>
@@ -709,6 +995,15 @@ export default function GameView({ game, hub, chat, onLeave, onRematch, onError,
                                     </span>
                                 )}
                                 <div className="player-banner-accent" />
+                                <div className="player-banner-portrait">
+                                    <SettlerPortrait
+                                        avatarId={p.avatarId}
+                                        seatIndex={p.seat}
+                                        isBot={p.isBot}
+                                        botDifficulty={p.botDifficulty}
+                                        size={isMobile ? 26 : 30}
+                                    />
+                                </div>
                                 <div className="player-banner-main">
                                     <div className="player-banner-top">
                                         <span className="player-name">
@@ -775,6 +1070,35 @@ export default function GameView({ game, hub, chat, onLeave, onRematch, onError,
                             <span className="color-dot" style={{ background: actionFeed.playerColor }} />
                             <strong>{actionFeed.playerName}</strong>
                             <span>{actionFeed.summary}</span>
+                        </div>
+                    )}
+                    {bigMoment && (
+                        <div
+                            key={`moment-${bigMoment.id}`}
+                            className={`big-moment-banner tone-${bigMoment.tone}`}
+                            role="status"
+                            aria-live="polite"
+                        >
+                            <div className="big-moment-ribbon">
+                                <span className="big-moment-icon" aria-hidden="true">
+                                    {bigMoment.icon === 'road' && <PathIcon size={18} />}
+                                    {bigMoment.icon === 'sword' && <SwordIcon size={18} />}
+                                    {bigMoment.icon === 'bandit' && <CrownIcon size={18} />}
+                                    {bigMoment.icon === 'dev' && <DevCardIcon size={16} />}
+                                    {bigMoment.icon === 'trophy' && <TrophyIcon size={18} />}
+                                </span>
+                                <div className="big-moment-copy">
+                                    <span className="big-moment-title">{bigMoment.title}</span>
+                                    {bigMoment.subtitle && (
+                                        <span className="big-moment-sub">
+                                            {bigMoment.color && (
+                                                <span className="big-moment-dot" style={{ background: bigMoment.color }} />
+                                            )}
+                                            <span>{bigMoment.subtitle}</span>
+                                        </span>
+                                    )}
+                                </div>
+                            </div>
                         </div>
                     )}
                     {game.activeTrades.length > 0 && (
@@ -894,10 +1218,12 @@ export default function GameView({ game, hub, chat, onLeave, onRematch, onError,
                         const qty = myHand[r] ?? 0;
                         const meta = RES_META[r];
                         const popQty = handPops?.gains?.[r] || 0;
+                        const reqQty = activeCost?.[r] ?? 0;
+                        const costState = reqQty > 0 ? (qty >= reqQty ? 'cost-ready' : 'cost-short') : '';
                         return (
                             <div
                                 key={r}
-                                className={`res-card ${qty > 0 ? 'has-cards' : 'empty-card'}`}
+                                className={`res-card ${qty > 0 ? 'has-cards' : 'empty-card'} ${costState}`}
                                 style={{ '--rc-main': meta.color, '--rc-light': meta.light, '--rc-bg': meta.bg, position: 'relative' }}
                                 title={`${meta.label}: ${qty}`}
                             >
@@ -924,6 +1250,7 @@ export default function GameView({ game, hub, chat, onLeave, onRematch, onError,
                             className={`build-btn ${buildMode === 'road' ? 'selected' : ''} ${canBuildPhase && canAfford(myHand, BUILD_COSTS.road) ? 'affordable' : ''}`}
                             disabled={!canBuildPhase || acting}
                             onClick={() => setBuildMode((m) => (m === 'road' ? null : 'road'))}
+                            {...buildHoverProps('road')}
                             title="Build Road (1 Lumber, 1 Brick)"
                         >
                             <PieceIcon type="road" color={myColor} size={20} />
@@ -936,6 +1263,7 @@ export default function GameView({ game, hub, chat, onLeave, onRematch, onError,
                             className={`build-btn ${buildMode === 'settlement' ? 'selected' : ''} ${canBuildPhase && canAfford(myHand, BUILD_COSTS.settlement) ? 'affordable' : ''}`}
                             disabled={!canBuildPhase || acting}
                             onClick={() => setBuildMode((m) => (m === 'settlement' ? null : 'settlement'))}
+                            {...buildHoverProps('settlement')}
                             title="Build Settlement (1 Lumber, 1 Brick, 1 Wool, 1 Grain)"
                         >
                             <PieceIcon type="settlement" color={myColor} size={20} />
@@ -948,6 +1276,7 @@ export default function GameView({ game, hub, chat, onLeave, onRematch, onError,
                             className={`build-btn ${buildMode === 'city' ? 'selected' : ''} ${canBuildPhase && canAfford(myHand, BUILD_COSTS.city) ? 'affordable' : ''}`}
                             disabled={!canBuildPhase || acting}
                             onClick={() => setBuildMode((m) => (m === 'city' ? null : 'city'))}
+                            {...buildHoverProps('city')}
                             title="Upgrade to City (2 Grain, 3 Ore)"
                         >
                             <PieceIcon type="city" color={myColor} size={20} />
@@ -959,7 +1288,8 @@ export default function GameView({ game, hub, chat, onLeave, onRematch, onError,
                             type="button"
                             className={`build-btn ${canBuildPhase && canAfford(myHand, BUILD_COSTS.dev) ? 'affordable' : ''}`}
                             disabled={!canBuildPhase || acting}
-                            onClick={() => act({ type: 'BuyDevCard' })}
+                            onClick={() => { setHoveredBuild(null); act({ type: 'BuyDevCard' }); }}
+                            {...buildHoverProps('dev')}
                             title="Buy Development Card (1 Wool, 1 Grain, 1 Ore)"
                         >
                             <PieceIcon type="dev" size={20} />
@@ -1036,8 +1366,15 @@ export default function GameView({ game, hub, chat, onLeave, onRematch, onError,
                                     const r = orderRollsBySeat[p.seat];
                                     return (
                                         <div key={p.seat} className={`order-roll-row ${p.isMe ? 'is-me' : ''} ${r ? 'rolled' : ''}`}>
-                                            <span className="row" style={{ gap: '0.45rem', flexWrap: 'nowrap', minWidth: 0 }}>
-                                                <span className="color-dot lg" style={{ background: p.color }} />
+                                            <span className="order-roll-player">
+                                                <SettlerPortrait
+                                                    avatarId={p.avatarId}
+                                                    seatIndex={p.seat}
+                                                    isBot={p.isBot}
+                                                    botDifficulty={p.botDifficulty}
+                                                    size={isMobile ? 26 : 30}
+                                                    className="order-roll-portrait"
+                                                />
                                                 <strong className="order-roll-name">{p.name}</strong>
                                                 {p.isMe && <span className="you-tag">You</span>}
                                             </span>

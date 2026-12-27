@@ -1,0 +1,295 @@
+/* ===== POST-GAME PODIUM CHARACTERS & SCOREBOARD PORTRAITS ===== */
+
+.podium-slot {
+    min-width: 0;
+}
+
+.podium-top {
+    gap: 0.38rem;
+    margin-bottom: 0;
+    min-width: 0;
+}
+
+.podium-identity {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.28rem;
+    width: 100%;
+    min-width: 0;
+}
+
+.podium-name-wrap {
+    max-width: 100%;
+    min-width: 0;
+}
+
+.podium-seat-dot {
+    width: 9px;
+    height: 9px;
+    border: 1.5px solid rgba(255, 248, 231, 0.88);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+}
+
+.podium-avatar-stage {
+    position: relative;
+    z-index: 2;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-end;
+    margin-top: 0.1rem;
+    margin-bottom: -11px;
+    pointer-events: none;
+}
+
+.podium-avatar-stage .settler-svg {
+    display: block;
+    position: relative;
+    z-index: 2;
+    transform-origin: center bottom;
+    filter: drop-shadow(0 6px 10px rgba(4, 10, 18, 0.42));
+    animation: podiumAvatarIdle 3.8s ease-in-out infinite;
+}
+
+.podium-slot.place-1 .podium-avatar-stage::before {
+    content: '';
+    position: absolute;
+    bottom: 10px;
+    left: 50%;
+    width: 112px;
+    height: 112px;
+    transform: translateX(-50%);
+    border-radius: 999px;
+    background: radial-gradient(
+        circle,
+        rgba(242, 207, 112, 0.36) 0%,
+        rgba(201, 131, 22, 0.14) 52%,
+        transparent 74%
+    );
+    z-index: 1;
+    animation: podiumAuraPulse 3.6s ease-in-out infinite;
+}
+
+.podium-slot.place-1 .podium-avatar-stage .settler-svg {
+    filter: drop-shadow(0 0 14px rgba(242, 207, 112, 0.36)) drop-shadow(0 8px 14px rgba(4, 10, 18, 0.48));
+    animation-delay: 0s;
+}
+
+.podium-slot.place-2 .podium-avatar-stage .settler-svg {
+    animation-delay: -1.2s;
+}
+
+.podium-slot.place-3 .podium-avatar-stage .settler-svg {
+    animation-delay: -2.4s;
+}
+
+.podium-avatar-stage .podium-crown {
+    position: relative;
+    z-index: 3;
+    margin-bottom: -7px;
+}
+
+.podium-pedestal {
+    position: relative;
+    z-index: 1;
+}
+
+.podium-pedestal::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 10%;
+    right: 10%;
+    height: 2px;
+    border-radius: 999px;
+    background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.65), transparent);
+    pointer-events: none;
+}
+
+@keyframes podiumAvatarIdle {
+    0%, 100% {
+        transform: translateY(0) scaleY(1);
+    }
+    50% {
+        transform: translateY(-2.5px) scaleY(1.012);
+    }
+}
+
+@keyframes podiumAuraPulse {
+    0%, 100% {
+        opacity: 0.78;
+        transform: translateX(-50%) scale(0.96);
+    }
+    50% {
+        opacity: 1;
+        transform: translateX(-50%) scale(1.06);
+    }
+}
+
+/* Scoreboard & 4th-place circular portraits */
+.scoreboard-portrait-wrap {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    border-radius: 999px;
+    padding: 2px;
+    background: var(--surface-card);
+    box-shadow:
+        0 0 0 2px var(--seat-color, var(--brass)),
+        var(--shadow-sm);
+}
+
+.scoreboard-portrait-wrap.sm {
+    padding: 1.5px;
+}
+
+.scoreboard-portrait {
+    display: block;
+    border-radius: 999px;
+}
+
+.scoreboard-seat-dot {
+    position: absolute;
+    right: -2px;
+    bottom: -2px;
+    width: 10px;
+    height: 10px;
+    border: 1.5px solid var(--surface-card);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+
+.scoreboard-portrait-wrap.sm .scoreboard-seat-dot {
+    width: 9px;
+    height: 9px;
+}
+
+.podium-fourth-left {
+    min-width: 0;
+}
+
+.podium-fourth-left strong {
+    color: var(--ink);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.score-player {
+    gap: 0.48rem;
+}
+
+/* Dark Mode refinements (manual toggle + OS preference) */
+:root[data-theme="dark"] .podium-slot.place-1 .podium-avatar-stage::before {
+    background: radial-gradient(
+        circle,
+        rgba(242, 207, 112, 0.42) 0%,
+        rgba(201, 131, 22, 0.18) 54%,
+        transparent 76%
+    );
+}
+
+:root[data-theme="dark"] .scoreboard-portrait-wrap {
+    background: var(--surface-well);
+    box-shadow:
+        0 0 0 2px var(--seat-color, var(--brass-bright)),
+        0 2px 8px rgba(0, 0, 0, 0.45);
+}
+
+:root[data-theme="dark"] .scoreboard-seat-dot {
+    border-color: var(--surface-well);
+}
+
+@media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) .podium-slot.place-1 .podium-avatar-stage::before {
+        background: radial-gradient(
+            circle,
+            rgba(242, 207, 112, 0.42) 0%,
+            rgba(201, 131, 22, 0.18) 54%,
+            transparent 76%
+        );
+    }
+
+    :root:not([data-theme="light"]) .scoreboard-portrait-wrap {
+        background: var(--surface-well);
+        box-shadow:
+            0 0 0 2px var(--seat-color, var(--brass-bright)),
+            0 2px 8px rgba(0, 0, 0, 0.45);
+    }
+
+    :root:not([data-theme="light"]) .scoreboard-seat-dot {
+        border-color: var(--surface-well);
+    }
+}
+
+/* Mobile Responsive Scaling (zero overflow on phones) */
+@media (max-width: 720px) {
+    .podium-top {
+        gap: 0.25rem;
+    }
+
+    .podium-identity {
+        gap: 0.2rem;
+    }
+
+    .podium-name-wrap {
+        gap: 0.2rem;
+    }
+
+    .podium-seat-dot {
+        width: 8px;
+        height: 8px;
+    }
+
+    .podium-avatar-stage {
+        margin-bottom: -8px;
+    }
+
+    .podium-avatar-stage .settler-svg {
+        width: 54px;
+        height: auto;
+    }
+
+    .podium-slot.place-1 .podium-avatar-stage .settler-svg {
+        width: 66px;
+        height: auto;
+    }
+
+    .podium-slot.place-1 .podium-avatar-stage::before {
+        width: 82px;
+        height: 82px;
+        bottom: 6px;
+    }
+
+    .podium-avatar-stage .podium-crown {
+        margin-bottom: -5px;
+    }
+
+    .podium-avatar-stage .podium-crown svg {
+        width: 22px;
+        height: 22px;
+    }
+
+    .podium-fourth-strip {
+        padding: 0.56rem 0.75rem;
+    }
+
+    .scoreboard-portrait-wrap .settler-portrait-svg {
+        width: 28px;
+        height: 28px;
+    }
+
+    .scoreboard-portrait-wrap.sm .settler-portrait-svg {
+        width: 26px;
+        height: 26px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .podium-avatar-stage .settler-svg,
+    .podium-slot.place-1 .podium-avatar-stage::before {
+        animation: none !important;
+    }
+}

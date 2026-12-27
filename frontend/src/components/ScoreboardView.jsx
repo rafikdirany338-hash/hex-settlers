@@ -18,6 +18,8 @@ import {
 } from './Icons.jsx';
 import { isMuted, toggleMute, playVictory, playDefeat } from '../sound.js';
 import { getResolvedTheme, toggleTheme } from '../theme.js';
+import SettlerAvatar, { SettlerPortrait } from './SettlerAvatar.jsx';
+import './podium-fx.css';
 
 const fanfarePlayedGames = new Set();
 
@@ -209,28 +211,37 @@ export default function ScoreboardView({ game, onRematch, onLeave, onViewBoard }
                         const hasLR = game.longestRoadSeat === p.seat;
                         const hasLA = game.largestArmySeat === p.seat;
                         const vpCards = p.vpCardCount ?? 0;
-                        const initial = (p.name || '?').trim().charAt(0).toUpperCase();
                         return (
                             <div key={p.seat} className={`podium-slot place-${rank}`}>
                                 <div className="podium-top">
-                                    {rank === 1 && (
-                                        <span className="podium-crown" aria-hidden="true">
-                                            <CrownIcon size={28} />
-                                        </span>
-                                    )}
-                                    <div className="podium-emblem" style={{ background: p.color }}>
-                                        <span>{initial}</span>
+                                    <div className="podium-identity">
+                                        <div className="podium-name-wrap">
+                                            <span className="color-dot podium-seat-dot" style={{ background: p.color }} />
+                                            <span className="podium-player-name">{p.name}</span>
+                                            {p.isMe && <span className="podium-role-tag is-me">You</span>}
+                                            {!p.isMe && p.isBot && (
+                                                <span className="podium-role-tag">{botTierLabel(p.botDifficulty)}</span>
+                                            )}
+                                        </div>
+                                        <div className="podium-vp-pill">
+                                            <ShieldIcon size={14} fill="#f3c64f" />
+                                            <span>{totalVp(p)} VP</span>
+                                        </div>
                                     </div>
-                                    <div className="podium-name-wrap">
-                                        <span className="podium-player-name">{p.name}</span>
-                                        {p.isMe && <span className="podium-role-tag is-me">You</span>}
-                                        {!p.isMe && p.isBot && (
-                                            <span className="podium-role-tag">{botTierLabel(p.botDifficulty)}</span>
+                                    <div className="podium-avatar-stage">
+                                        {rank === 1 && (
+                                            <span className="podium-crown" aria-hidden="true">
+                                                <CrownIcon size={28} />
+                                            </span>
                                         )}
-                                    </div>
-                                    <div className="podium-vp-pill">
-                                        <ShieldIcon size={14} fill="#f3c64f" />
-                                        <span>{totalVp(p)} VP</span>
+                                        <SettlerAvatar
+                                            avatarId={p.avatarId}
+                                            seatIndex={p.seat}
+                                            isBot={p.isBot}
+                                            botDifficulty={p.botDifficulty}
+                                            isLeader={rank === 1}
+                                            size={rank === 1 ? 86 : 70}
+                                        />
                                     </div>
                                 </div>
                                 <div className="podium-pedestal">
@@ -258,7 +269,17 @@ export default function ScoreboardView({ game, onRematch, onLeave, onViewBoard }
                                 <div key={p.seat} className="podium-fourth-strip">
                                     <div className="podium-fourth-left">
                                         <span className="podium-fourth-rank">#{i + 4}</span>
-                                        <span className="color-dot lg" style={{ background: p.color }} />
+                                        <span className="scoreboard-portrait-wrap" style={{ '--seat-color': p.color }}>
+                                            <SettlerPortrait
+                                                avatarId={p.avatarId}
+                                                seatIndex={p.seat}
+                                                isBot={p.isBot}
+                                                botDifficulty={p.botDifficulty}
+                                                size={32}
+                                                className="scoreboard-portrait"
+                                            />
+                                            <span className="color-dot scoreboard-seat-dot" style={{ background: p.color }} />
+                                        </span>
                                         <strong>{p.name}</strong>
                                         {p.isMe && <span className="podium-role-tag is-me">You</span>}
                                         {!p.isMe && p.isBot && (
@@ -379,7 +400,17 @@ export default function ScoreboardView({ game, onRematch, onLeave, onViewBoard }
                                 >
                                     <span className="score-cell score-rank" role="cell">#{idx + 1}</span>
                                     <span className="score-cell score-player" role="cell">
-                                        <span className="color-dot" style={{ background: p.color }} />
+                                        <span className="scoreboard-portrait-wrap sm" style={{ '--seat-color': p.color }}>
+                                            <SettlerPortrait
+                                                avatarId={p.avatarId}
+                                                seatIndex={p.seat}
+                                                isBot={p.isBot}
+                                                botDifficulty={p.botDifficulty}
+                                                size={28}
+                                                className="scoreboard-portrait"
+                                            />
+                                            <span className="color-dot scoreboard-seat-dot" style={{ background: p.color }} />
+                                        </span>
                                         <strong>{p.name}</strong>
                                         {p.isMe && <span className="you-tag">You</span>}
                                         {!p.isMe && p.isBot && (

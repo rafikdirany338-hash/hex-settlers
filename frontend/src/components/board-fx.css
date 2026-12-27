@@ -1,0 +1,441 @@
+/* ===== BOARD FX: 2.5D DEPTH, OCEAN ATMOSPHERE, DICE GLOW & TACTILE PIECES ===== */
+
+:root {
+    --fx-compass-opacity: 0.34;
+    --fx-chart-opacity: 0.16;
+    --fx-wave-stroke: #a5eef9;
+    --fx-reef-opacity: 0.34;
+    --fx-plinth-shadow-opacity: 0.54;
+    --fx-badge-bg: #151e28;
+    --fx-badge-border-hi: rgba(255, 255, 255, 0.22);
+    --fx-badge-text: #fffbeb;
+    --fx-badge-text-city: #fde047;
+}
+
+:root[data-theme="dark"] {
+    --fx-compass-opacity: 0.28;
+    --fx-chart-opacity: 0.14;
+    --fx-wave-stroke: #7dd3e8;
+    --fx-reef-opacity: 0.28;
+    --fx-plinth-shadow-opacity: 0.64;
+    --fx-badge-bg: #101822;
+    --fx-badge-border-hi: rgba(255, 255, 255, 0.16);
+}
+
+@media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+        --fx-compass-opacity: 0.28;
+        --fx-chart-opacity: 0.14;
+        --fx-wave-stroke: #7dd3e8;
+        --fx-reef-opacity: 0.28;
+        --fx-plinth-shadow-opacity: 0.64;
+        --fx-badge-bg: #101822;
+        --fx-badge-border-hi: rgba(255, 255, 255, 0.16);
+    }
+}
+
+.board-svg {
+    forced-color-adjust: none;
+}
+
+/* ----- 1. Ocean Atmosphere, Coastal Waves & Antique Compass Watermark ----- */
+.ocean-chart-layer {
+    opacity: var(--fx-chart-opacity);
+}
+
+.ocean-wave-chevron {
+    animation: fxOceanDrift 7.5s ease-in-out infinite;
+    will-change: transform, opacity;
+}
+
+.ocean-wave-chevron--alt {
+    animation-duration: 9s;
+    animation-delay: -3.4s;
+}
+
+@keyframes fxOceanDrift {
+    0%,
+    100% {
+        transform: translate(0px, 0px);
+        opacity: 0.65;
+    }
+
+    50% {
+        transform: translate(5px, -1.5px);
+        opacity: 1;
+    }
+}
+
+.coastal-reef-halo {
+    opacity: var(--fx-reef-opacity);
+}
+
+.coastal-wave-ring {
+    transform-box: fill-box;
+    transform-origin: center;
+    will-change: transform, opacity;
+    animation: fxCoastalWave 6.4s cubic-bezier(0.25, 0.46, 0.45, 0.94) infinite;
+}
+
+.coastal-wave-ring--b {
+    animation-delay: -3.2s;
+}
+
+@keyframes fxCoastalWave {
+    0% {
+        transform: scale(0.975);
+        opacity: 0;
+    }
+
+    24% {
+        opacity: 0.34;
+    }
+
+    70% {
+        opacity: 0.14;
+    }
+
+    100% {
+        transform: scale(1.06);
+        opacity: 0;
+    }
+}
+
+.island-elevation-shadow {
+    opacity: var(--fx-plinth-shadow-opacity);
+}
+
+.compass-rose-watermark {
+    opacity: var(--fx-compass-opacity);
+    pointer-events: none;
+}
+
+/* ----- 2. Dice Roll Golden Hex Pulse & Floating Resource Pickups ----- */
+.hex-roll-pulse {
+    animation: fxHexGoldenPulse 1.4s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    will-change: opacity;
+}
+
+@keyframes fxHexGoldenPulse {
+    0% {
+        opacity: 0;
+    }
+
+    16% {
+        opacity: 1;
+    }
+
+    44% {
+        opacity: 0.72;
+    }
+
+    64% {
+        opacity: 0.96;
+    }
+
+    100% {
+        opacity: 0;
+    }
+}
+
+.chit-roll-pop {
+    transform-origin: 0px 0px;
+    animation: fxChitPop 1.4s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    will-change: transform;
+}
+
+@keyframes fxChitPop {
+    0% {
+        transform: scale(1);
+    }
+
+    18% {
+        transform: scale(1.13);
+    }
+
+    38% {
+        transform: scale(1.02);
+    }
+
+    58% {
+        transform: scale(1.06);
+    }
+
+    100% {
+        transform: scale(1);
+    }
+}
+
+.chit-roll-ring {
+    transform-origin: 0px 0px;
+    animation: fxChitRing 1.4s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    will-change: transform, opacity;
+}
+
+@keyframes fxChitRing {
+    0% {
+        transform: scale(0.95);
+        opacity: 0.92;
+    }
+
+    55% {
+        transform: scale(1.48);
+        opacity: 0.38;
+    }
+
+    100% {
+        transform: scale(1.75);
+        opacity: 0;
+    }
+}
+
+.fx-payout-rise {
+    transform-origin: 0px 0px;
+    animation: fxPayoutRise 1.6s cubic-bezier(0.22, 1, 0.36, 1) both;
+    will-change: transform, opacity;
+}
+
+@keyframes fxPayoutRise {
+    0% {
+        opacity: 0;
+        transform: translateY(8px) scale(0.76);
+    }
+
+    16% {
+        opacity: 1;
+        transform: translateY(-4px) scale(1.08);
+    }
+
+    30% {
+        opacity: 1;
+        transform: translateY(-9px) scale(1);
+    }
+
+    74% {
+        opacity: 1;
+        transform: translateY(-28px) scale(1);
+    }
+
+    100% {
+        opacity: 0;
+        transform: translateY(-40px) scale(0.94);
+    }
+}
+
+/* ----- 3. Tactile Piece Drop-In Pop, Dust Ripple & Smooth Bandit Glide ----- */
+.piece-drop-in {
+    transform-origin: 0px 10px;
+    animation: fxPieceDropIn 0.56s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+    will-change: transform, opacity;
+}
+
+@keyframes fxPieceDropIn {
+    0% {
+        opacity: 0;
+        transform: translateY(-18px) scale(0.55);
+    }
+
+    48% {
+        opacity: 1;
+        transform: translateY(1.5px) scale(1.12, 0.92);
+    }
+
+    72% {
+        opacity: 1;
+        transform: translateY(-2px) scale(0.97, 1.04);
+    }
+
+    100% {
+        opacity: 1;
+        transform: translateY(0px) scale(1);
+    }
+}
+
+.road-drop-in {
+    transform-origin: 0px 0px;
+    animation: fxRoadDropIn 0.5s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+    will-change: transform, opacity;
+}
+
+@keyframes fxRoadDropIn {
+    0% {
+        opacity: 0;
+        transform: translateY(-11px) scale(0.45);
+    }
+
+    52% {
+        opacity: 1;
+        transform: translateY(1.2px) scale(1.1);
+    }
+
+    78% {
+        opacity: 1;
+        transform: translateY(-0.8px) scale(0.98);
+    }
+
+    100% {
+        opacity: 1;
+        transform: translateY(0px) scale(1);
+    }
+}
+
+.piece-impact-ring {
+    transform-origin: 0px 0px;
+    animation: fxImpactRing 0.64s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    will-change: transform, opacity;
+}
+
+.piece-impact-ring--accent {
+    animation-delay: 0.08s;
+    animation-duration: 0.72s;
+}
+
+@keyframes fxImpactRing {
+    0% {
+        opacity: 0.85;
+        transform: scale(0.55);
+    }
+
+    100% {
+        opacity: 0;
+        transform: scale(2.35);
+    }
+}
+
+.piece-dust-puff {
+    animation: fxDustPuff 0.58s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    will-change: transform, opacity;
+}
+
+@keyframes fxDustPuff {
+    0% {
+        opacity: 0.82;
+        transform: translate(0px, 0px) scale(0.75);
+    }
+
+    35% {
+        opacity: 0.68;
+    }
+
+    100% {
+        opacity: 0;
+        transform: translate(var(--dust-x, 12px), var(--dust-y, -6px)) scale(1.45);
+    }
+}
+
+.road-impact-line {
+    animation: fxRoadImpactLine 0.6s ease-out forwards;
+    will-change: opacity;
+}
+
+@keyframes fxRoadImpactLine {
+    0% {
+        opacity: 0.78;
+    }
+
+    100% {
+        opacity: 0;
+    }
+}
+
+/* Smooth Bandit Glide */
+.bandit-pawn-glide {
+    transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+    will-change: transform;
+}
+
+.bandit-pawn-hop {
+    transform-origin: 0px 10px;
+    animation: fxBanditHop 0.45s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    will-change: transform;
+}
+
+@keyframes fxBanditHop {
+    0% {
+        transform: translateY(0px) scale(1);
+    }
+
+    45% {
+        transform: translateY(-9px) scale(1.1);
+    }
+
+    82% {
+        transform: translateY(1px) scale(1.03, 0.96);
+    }
+
+    100% {
+        transform: translateY(0px) scale(1);
+    }
+}
+
+.bandit-land-ring {
+    transform-origin: 0px 10px;
+    animation: fxBanditLandRing 0.52s cubic-bezier(0.16, 1, 0.3, 1) 0.24s both;
+    will-change: transform, opacity;
+}
+
+@keyframes fxBanditLandRing {
+    0% {
+        opacity: 0.85;
+        transform: scale(0.5);
+    }
+
+    100% {
+        opacity: 0;
+        transform: scale(2.1);
+    }
+}
+
+/* ----- Reduced Motion Accessibility ----- */
+@media (prefers-reduced-motion: reduce) {
+    .ocean-wave-chevron,
+    .ocean-wave-chevron--alt {
+        animation: none !important;
+        opacity: 0.75;
+    }
+
+    .coastal-wave-ring,
+    .coastal-wave-ring--b {
+        animation: none !important;
+        opacity: 0.18;
+        transform: scale(1.015);
+    }
+
+    .hex-roll-pulse {
+        animation: none !important;
+        opacity: 0.75;
+    }
+
+    .chit-roll-pop {
+        animation: none !important;
+        transform: none;
+    }
+
+    .chit-roll-ring,
+    .piece-impact-ring,
+    .piece-impact-ring--accent,
+    .piece-dust-puff,
+    .road-impact-line,
+    .bandit-land-ring {
+        animation: none !important;
+        display: none;
+    }
+
+    .fx-payout-rise {
+        animation: none !important;
+        opacity: 1;
+        transform: translateY(-10px);
+    }
+
+    .piece-drop-in,
+    .road-drop-in,
+    .bandit-pawn-hop {
+        animation: none !important;
+        opacity: 1;
+        transform: none;
+    }
+
+    .bandit-pawn-glide {
+        transition: none !important;
+    }
+}
