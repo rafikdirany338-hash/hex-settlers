@@ -457,6 +457,65 @@ public class AuthSecurityTests
     }
 
     [Fact]
+    public async Task GameManager_CustomizedAvatarSpec_ValidatesPersistsAndEnforcesBaseUniqueness()
+    {
+        var gm = new GameManager(new NoOpHubContext(), null!, CreateCrypto(), NullLogger<GameManager>.Instance);
+
+        // Reject invalid tokens, extra parts, oversized strings, and XSS payloads
+        Assert.False(GameManager.TryNormalizeAvatarId("captain:plastic:seat:default:default:auto", out _, out _));
+        Assert.False(GameManager.TryNormalizeAvatarId("captain:wood:cobalt:crown:lantern:warm:extra", out _, out _));
+        Assert.False(GameManager.TryNormalizeAvatarId("captain:wood:cobalt", out _, out _));
+        Assert.False(GameManager.TryNormalizeAvatarId("<script>alert(1)</script>", out _, out _));
+        Assert.False(GameManager.TryNormalizeAvatarId(new string('a', 65), out _, out _));
+
+        // All-default 6-part spec normalizes to plain base ID
+        Assert.True(GameManager.TryNormalizeAvatarId("merchant:painted:seat:default:default:auto", out var defNorm, out var defBase));
+        Assert.Equal("merchant", defNorm);
+        Assert.Equal("merchant", defBase);
+
+        // Valid custom spec persists in party & quick solo game
+        const string p1Custom = "captain:bronze:crimson:tricorn:banner:auto";
+        const string p2Preferred = "captain:wood:cobalt:crown:lantern:warm";
+
+        var (s1, _, _) = gm.SetUserAvatar(60, "captain");
+        Assert.True(s1);
+        var (_, _, party, _) = gm.EnsurePartyForUser(60, "Host");
+
+        // P1 can customize their own already-selected base archetype
+        var (custOk, custErr, custRoom) = gm.SetUserAvatar(60, p1Custom);
+        Assert.True(custOk, custErr);
+        Assert.Equal(p1Custom, custRoom!.Slots.First(s => s.UserId == 60).AvatarId);
+
+        // P2 joins preferring captain with custom suffix -> gets next free base AND keeps custom suffix
+        var (s2, _, _) = gm.SetUserAvatar(61, p2Preferred);
+        Assert.True(s2);
+        var (_, _, joined, _, _) = gm.JoinLobby(party!.LobbyId, 61, "GuestP2");
+        var p2Slot = joined!.Slots.First(s => s.UserId == 61);
+        Assert.NotEqual("captain", GameManager.GetBaseAvatar(p2Slot.AvatarId));
+        Assert.EndsWith(":wood:cobalt:crown:lantern:warm", p2Slot.AvatarId);
+
+        // P2 cannot switch to P1's base archetype even with different customization
+        var (stealOk, _, _) = gm.SetUserAvatar(61, "captain:ivory:emerald:crown:staff:fair");
+        Assert.False(stealOk);
+
+        // Quick solo game preserves full custom spec on human player
+        var (soloSetOk, _, _) = gm.SetUserAvatar(62, p2Preferred);
+        Assert.True(soloSetOk);
+        var (launchOk, launchErr, gameId, _, _) = await gm.LaunchQuickSoloBotGameAsync(62, "SoloCustom");
+        Assert.True(launchOk, launchErr);
+        try
+        {
+            Assert.True(gm.Games.TryGetValue(gameId!, out var session));
+            var human = Assert.Single(session!.State.Players, p => !p.IsBot);
+            Assert.Equal(p2Preferred, human.AvatarId);
+        }
+        finally
+        {
+            await gm.LeaveActiveGameAsync(gameId!, 62);
+        }
+    }
+
+    [Fact]
     public void LoginThrottleService_AllowsFourAttempts_LocksOutOnFifth_AndClearsCleanly()
     {
         var now = new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc);

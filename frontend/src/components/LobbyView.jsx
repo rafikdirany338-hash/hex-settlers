@@ -2,7 +2,21 @@ import React, { useState, useEffect } from 'react';
 import { apiFetch } from '../api.js';
 import { isMuted, toggleMute, isAmbienceOn, toggleAmbience } from '../sound.js';
 import { BOARD_THEMES, getBoardTheme, setBoardTheme } from '../boardTheme.js';
-import SettlerAvatar, { CHARACTERS } from './SettlerAvatar.jsx';
+import SettlerAvatar, { SettlerPortrait } from './SettlerAvatar.jsx';
+import {
+    CHARACTERS,
+    FIGURINE_FINISHES,
+    FIGURINE_CLOAKS,
+    FIGURINE_HATS,
+    FIGURINE_PROPS,
+    FIGURINE_TONES,
+    DEFAULT_SPEC,
+    parseAvatarSpec,
+    serializeAvatarSpec,
+    normalizeAvatarId,
+    getBaseAvatarId,
+    randomizeAvatarSpec
+} from '../avatarSpec.js';
 import './hub-fx.css';
 import {
     CrestLogo,
@@ -206,20 +220,29 @@ export default function LobbyView({
     const [selectedAvatar, setSelectedAvatar] = useState(() => {
         try {
             const saved = window.localStorage.getItem('hexsettlers_avatar');
-            if (saved && CHARACTERS.some((c) => c.id === saved)) return saved;
+            if (saved) return normalizeAvatarId(saved);
         } catch { /* ignore */ }
         return 'captain';
     });
+    const [workshopSpec, setWorkshopSpec] = useState(() => parseAvatarSpec('captain', 0));
     useEffect(() => {
         if (hub && !lobby) {
             hub.invoke('SelectAvatar', selectedAvatar).catch(() => {});
         }
     }, [hub]);
 
-    function handleSelectCharacter(charId) {
-        setSelectedAvatar(charId);
-        try { window.localStorage.setItem('hexsettlers_avatar', charId); } catch { /* ignore */ }
-        hub.invoke('SelectAvatar', charId).catch(() => {});
+    function openFigurineWorkshop() {
+        const myIdx = Math.max(0, slots.findIndex((s) => s.userId === user.id));
+        const currentId = slots[myIdx]?.avatarId || selectedAvatar;
+        setWorkshopSpec(parseAvatarSpec(currentId, myIdx));
+        setActiveModal('character');
+    }
+
+    function handleSaveFigurine(spec) {
+        const serialized = serializeAvatarSpec(spec);
+        setSelectedAvatar(serialized);
+        try { window.localStorage.setItem('hexsettlers_avatar', serialized); } catch { /* ignore */ }
+        hub.invoke('SelectAvatar', serialized).catch(() => {});
         setActiveModal(null);
     }
 
@@ -691,8 +714,8 @@ export default function LobbyView({
                                                     <button
                                                         type="button"
                                                         className="hub-avatar-btn"
-                                                        onClick={() => setActiveModal('character')}
-                                                        title="Choose your character"
+                                                        onClick={openFigurineWorkshop}
+                                                        title="Customize figurine"
                                                     >
                                                         <SettlerAvatar
                                                             avatarId={s.avatarId || selectedAvatar}
@@ -718,9 +741,9 @@ export default function LobbyView({
                                                     <button
                                                         type="button"
                                                         className="hub-hex-action edit"
-                                                        onClick={() => setActiveModal('character')}
-                                                        title="Choose character"
-                                                        aria-label="Choose character"
+                                                        onClick={openFigurineWorkshop}
+                                                        title="Customize figurine"
+                                                        aria-label="Customize figurine"
                                                     >
                                                         ✎
                                                     </button>
@@ -1348,7 +1371,13 @@ export default function LobbyView({
 
                         <div className="profile-hero-top">
                             <div className="profile-identity">
-                                <div className="profile-avatar" aria-hidden="true">{userInitial}</div>
+                                <div className="profile-avatar-portrait" aria-hidden="true">
+                                    <SettlerPortrait
+                                        avatarId={slots[Math.max(0, slots.findIndex((s) => s.userId === user.id))]?.avatarId || selectedAvatar}
+                                        seatIndex={Math.max(0, slots.findIndex((s) => s.userId === user.id))}
+                                        size={56}
+                                    />
+                                </div>
                                 <div className="profile-identity-text">
                                     <div className="profile-name-row">
                                         <h2 className="panel-heading">{user.username}</h2>
@@ -1543,50 +1572,191 @@ export default function LobbyView({
                 </div>
             )}
 
-            {activeModal === 'character' && (
-                <div className="modal-backdrop" onClick={() => setActiveModal(null)}>
-                    <div className="modal-card parchment-modal hub-modal-lg" onClick={(e) => e.stopPropagation()}>
-                        <div className="spread">
-                            <div className="modal-title-row">
-                                <UsersIcon size={20} />
-                                <h3>Choose Your Character</h3>
+            {activeModal === 'character' && (() => {
+                const mySlotIdx = Math.max(0, slots.findIndex((s) => s.userId === user.id));
+                const draftId = serializeAvatarSpec(workshopSpec);
+                const activeArch = CHARACTERS.find((c) => c.id === workshopSpec.base) || CHARACTERS[0];
+                const activeFinish = FIGURINE_FINISHES.find((f) => f.id === workshopSpec.finish) || FIGURINE_FINISHES[0];
+                const isPainted = workshopSpec.finish === 'painted';
+                return (
+                    <div className="modal-backdrop" onClick={() => setActiveModal(null)}>
+                        <div className="modal-card parchment-modal hub-modal-lg workshop-modal" onClick={(e) => e.stopPropagation()}>
+                            <div className="spread">
+                                <div className="modal-title-row">
+                                    <UsersIcon size={20} />
+                                    <h3>Figurine Workshop</h3>
+                                </div>
+                                <button type="button" className="wood-btn sm" onClick={() => setActiveModal(null)}>Close</button>
                             </div>
-                            <button type="button" className="wood-btn sm" onClick={() => setActiveModal(null)}>Close</button>
-                        </div>
-                        <p className="muted-ink" style={{ margin: 0 }}>
-                            Each player in a party gets their own unique character.
-                        </p>
-                        <div className="character-grid">
-                            {CHARACTERS.map((c) => {
-                                const mySlotIdx = Math.max(0, slots.findIndex((s) => s.userId === user.id));
-                                const myCurrentAvatar = slots[mySlotIdx]?.avatarId || selectedAvatar;
-                                const isSelected = myCurrentAvatar === c.id;
-                                const takenBy = slots.find((s) => !s.isBot && s.userId !== user.id && s.avatarId === c.id);
-                                return (
-                                    <button
-                                        key={c.id}
-                                        type="button"
-                                        className={`character-card ${isSelected ? 'selected' : ''} ${takenBy ? 'taken' : ''}`}
-                                        disabled={Boolean(takenBy)}
-                                        onClick={() => handleSelectCharacter(c.id)}
-                                    >
+
+                            <div className="figurine-workshop">
+                                <div className="workshop-stage">
+                                    <div className="workshop-figure-box">
                                         <SettlerAvatar
-                                            avatarId={c.id}
+                                            avatarId={draftId}
                                             seatIndex={mySlotIdx}
-                                            isLeader={isHost && isSelected}
-                                            size={88}
+                                            isLeader={isHost}
+                                            size={156}
                                         />
-                                        <strong className="character-name">{c.name}</strong>
-                                        <span className="character-role">{c.title}</span>
-                                        {isSelected && <span className="character-pill selected">Selected</span>}
-                                        {takenBy && <span className="character-pill taken">Taken by {takenBy.name}</span>}
-                                    </button>
-                                );
-                            })}
+                                    </div>
+                                    <div className="workshop-stage-meta">
+                                        <div className="workshop-stage-title">
+                                            <strong>{activeArch.name}</strong>
+                                            <span>{activeArch.title} • {activeFinish.shortLabel}</span>
+                                        </div>
+                                        <div className="workshop-token-preview">
+                                            <SettlerPortrait avatarId={draftId} seatIndex={mySlotIdx} size={36} />
+                                            <span>In-Game Token</span>
+                                        </div>
+                                        <div className="workshop-quick-actions">
+                                            <button
+                                                type="button"
+                                                className="wood-btn sm"
+                                                onClick={() => setWorkshopSpec(randomizeAvatarSpec(workshopSpec.base))}
+                                            >
+                                                Randomize
+                                            </button>
+                                            <button
+                                                type="button"
+                                                className="wood-btn sm"
+                                                onClick={() => setWorkshopSpec({ ...DEFAULT_SPEC, base: workshopSpec.base })}
+                                            >
+                                                Reset
+                                            </button>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div className="workshop-controls">
+                                    <div className="workshop-group">
+                                        <div className="workshop-label">Figurine</div>
+                                        <div className="workshop-archetype-grid">
+                                            {CHARACTERS.map((c) => {
+                                                const isSelected = workshopSpec.base === c.id;
+                                                const takenBy = slots.find((s) => !s.isBot && s.userId !== user.id && getBaseAvatarId(s.avatarId) === c.id);
+                                                return (
+                                                    <button
+                                                        key={c.id}
+                                                        type="button"
+                                                        className={`workshop-arch-btn ${isSelected ? 'active' : ''} ${takenBy ? 'taken' : ''}`}
+                                                        disabled={Boolean(takenBy)}
+                                                        onClick={() => setWorkshopSpec((prev) => ({ ...prev, base: c.id }))}
+                                                    >
+                                                        <strong>{c.name}</strong>
+                                                        <span>{takenBy ? `Taken: ${takenBy.name}` : c.title}</span>
+                                                    </button>
+                                                );
+                                            })}
+                                        </div>
+                                    </div>
+
+                                    <div className="workshop-group">
+                                        <div className="workshop-label">Craft Material</div>
+                                        <div className="workshop-pills">
+                                            {FIGURINE_FINISHES.map((f) => (
+                                                <button
+                                                    key={f.id}
+                                                    type="button"
+                                                    className={`workshop-pill ${workshopSpec.finish === f.id ? 'active' : ''}`}
+                                                    onClick={() => setWorkshopSpec((prev) => ({ ...prev, finish: f.id }))}
+                                                >
+                                                    <span className="workshop-chip-swatch" style={{ background: f.swatch }} aria-hidden="true" />
+                                                    <span>{f.shortLabel}</span>
+                                                </button>
+                                            ))}
+                                        </div>
+                                    </div>
+
+                                    <div className="workshop-group">
+                                        <div className="workshop-label-row">
+                                            <span className="workshop-label">Cloak Dye</span>
+                                            <span className="workshop-hint">
+                                                {isPainted ? 'Plinth & ring always show your seat color' : 'Switch to Painted to apply cloak dye'}
+                                            </span>
+                                        </div>
+                                        <div className={`workshop-swatches ${!isPainted ? 'is-dimmed' : ''}`}>
+                                            {FIGURINE_CLOAKS.map((cl) => (
+                                                <button
+                                                    key={cl.id}
+                                                    type="button"
+                                                    className={`workshop-swatch-btn ${workshopSpec.cloak === cl.id ? 'active' : ''}`}
+                                                    style={{ background: cl.swatch }}
+                                                    title={cl.label}
+                                                    aria-label={`Cloak dye: ${cl.label}`}
+                                                    aria-pressed={workshopSpec.cloak === cl.id}
+                                                    onClick={() => setWorkshopSpec((prev) => ({ ...prev, cloak: cl.id }))}
+                                                />
+                                            ))}
+                                        </div>
+                                    </div>
+
+                                    <div className="workshop-group">
+                                        <div className="workshop-label">Headgear</div>
+                                        <div className="workshop-pills">
+                                            {FIGURINE_HATS.map((h) => (
+                                                <button
+                                                    key={h.id}
+                                                    type="button"
+                                                    className={`workshop-pill ${workshopSpec.hat === h.id ? 'active' : ''}`}
+                                                    onClick={() => setWorkshopSpec((prev) => ({ ...prev, hat: h.id }))}
+                                                >
+                                                    {h.id === 'default' ? activeArch.defaultHatLabel : h.label}
+                                                </button>
+                                            ))}
+                                        </div>
+                                    </div>
+
+                                    <div className="workshop-group">
+                                        <div className="workshop-label">Accessory</div>
+                                        <div className="workshop-pills">
+                                            {FIGURINE_PROPS.map((p) => (
+                                                <button
+                                                    key={p.id}
+                                                    type="button"
+                                                    className={`workshop-pill ${workshopSpec.prop === p.id ? 'active' : ''}`}
+                                                    onClick={() => setWorkshopSpec((prev) => ({ ...prev, prop: p.id }))}
+                                                >
+                                                    {p.id === 'default' ? activeArch.defaultPropLabel : p.label}
+                                                </button>
+                                            ))}
+                                        </div>
+                                    </div>
+
+                                    <div className="workshop-group">
+                                        <div className="workshop-label-row">
+                                            <span className="workshop-label">Complexion</span>
+                                            {!isPainted && <span className="workshop-hint">Painted finish</span>}
+                                        </div>
+                                        <div className={`workshop-swatches ${!isPainted ? 'is-dimmed' : ''}`}>
+                                            {FIGURINE_TONES.map((t) => (
+                                                <button
+                                                    key={t.id}
+                                                    type="button"
+                                                    className={`workshop-swatch-btn ${workshopSpec.tone === t.id ? 'active' : ''}`}
+                                                    style={{ background: t.swatch }}
+                                                    title={t.label}
+                                                    aria-label={`Complexion: ${t.label}`}
+                                                    aria-pressed={workshopSpec.tone === t.id}
+                                                    onClick={() => setWorkshopSpec((prev) => ({ ...prev, tone: t.id }))}
+                                                />
+                                            ))}
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div className="workshop-footer">
+                                <button type="button" className="wood-btn sm" onClick={() => setActiveModal(null)}>
+                                    Cancel
+                                </button>
+                                <button type="button" className="btn-amber" onClick={() => handleSaveFigurine(workshopSpec)}>
+                                    Save Figurine
+                                </button>
+                            </div>
                         </div>
                     </div>
-                </div>
-            )}
+                );
+            })()}
 
             {activeModal === 'account' && (
                 <div className="modal-backdrop" onClick={() => setActiveModal(null)}>

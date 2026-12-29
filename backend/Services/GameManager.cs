@@ -60,6 +60,11 @@ public class GameManager(
     private const int TurnTimeoutSeconds = 75;
     private const int MaxLobbyNameLength = 40;
     public static readonly string[] AvailableAvatars = ["captain", "merchant", "navigator", "artisan"];
+    public static readonly string[] AvailableFinishes = ["painted", "wood", "bronze", "ivory"];
+    public static readonly string[] AvailableCloaks = ["seat", "crimson", "cobalt", "emerald", "ochre", "plum", "obsidian"];
+    public static readonly string[] AvailableHats = ["default", "tricorn", "beret", "crown", "hood", "none"];
+    public static readonly string[] AvailableProps = ["default", "staff", "lantern", "banner", "shield", "none"];
+    public static readonly string[] AvailableTones = ["auto", "fair", "warm", "tan", "deep"];
     private readonly ConcurrentDictionary<int, string> _userAvatars = new();
     private readonly ConcurrentDictionary<int, byte> _launchingQuickMatches = new();
     private readonly ConcurrentDictionary<string, List<LobbySlot>> _finishedRosters = new();
@@ -243,27 +248,85 @@ public class GameManager(
         return null;
     }
 
-    private string PickAvailableAvatar(IEnumerable<LobbySlot> existingSlots, string? preferred)
+    public static string GetBaseAvatar(string? avatarId)
     {
-        var taken = existingSlots
-            .Where(s => !s.IsBot && !string.IsNullOrWhiteSpace(s.AvatarId))
-            .Select(s => s.AvatarId)
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (string.IsNullOrWhiteSpace(avatarId)) return "captain";
+        var trimmed = avatarId.Trim().ToLowerInvariant();
+        int colon = trimmed.IndexOf(':');
+        var basePart = colon >= 0 ? trimmed[..colon] : trimmed;
+        return AvailableAvatars.Contains(basePart, StringComparer.OrdinalIgnoreCase) ? basePart : "captain";
+    }
 
-        if (!string.IsNullOrWhiteSpace(preferred) &&
-            AvailableAvatars.Contains(preferred, StringComparer.OrdinalIgnoreCase) &&
-            !taken.Contains(preferred))
+    public static bool TryNormalizeAvatarId(string? raw, out string normalized, out string baseAvatar)
+    {
+        normalized = "captain";
+        baseAvatar = "captain";
+        if (string.IsNullOrWhiteSpace(raw)) return false;
+
+        var trimmed = raw.Trim().ToLowerInvariant();
+        if (trimmed.Length > 64) return false;
+
+        if (!trimmed.Contains(':'))
         {
-            return preferred.ToLowerInvariant();
+            if (!AvailableAvatars.Contains(trimmed, StringComparer.OrdinalIgnoreCase))
+                return false;
+            normalized = trimmed;
+            baseAvatar = trimmed;
+            return true;
         }
 
-        return AvailableAvatars.FirstOrDefault(a => !taken.Contains(a)) ?? "captain";
+        var parts = trimmed.Split(':');
+        if (parts.Length != 6) return false;
+
+        var pBase = parts[0];
+        var pFinish = parts[1];
+        var pCloak = parts[2];
+        var pHat = parts[3];
+        var pProp = parts[4];
+        var pTone = parts[5];
+
+        if (!AvailableAvatars.Contains(pBase, StringComparer.OrdinalIgnoreCase) ||
+            !AvailableFinishes.Contains(pFinish, StringComparer.OrdinalIgnoreCase) ||
+            !AvailableCloaks.Contains(pCloak, StringComparer.OrdinalIgnoreCase) ||
+            !AvailableHats.Contains(pHat, StringComparer.OrdinalIgnoreCase) ||
+            !AvailableProps.Contains(pProp, StringComparer.OrdinalIgnoreCase) ||
+            !AvailableTones.Contains(pTone, StringComparer.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        baseAvatar = pBase;
+        if (pFinish == "painted" && pCloak == "seat" && pHat == "default" && pProp == "default" && pTone == "auto")
+            normalized = pBase;
+        else
+            normalized = $"{pBase}:{pFinish}:{pCloak}:{pHat}:{pProp}:{pTone}";
+
+        return true;
+    }
+
+    private string PickAvailableAvatar(IEnumerable<LobbySlot> existingSlots, string? preferred)
+    {
+        var takenBases = existingSlots
+            .Where(s => !s.IsBot && !string.IsNullOrWhiteSpace(s.AvatarId))
+            .Select(s => GetBaseAvatar(s.AvatarId))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        if (TryNormalizeAvatarId(preferred, out var norm, out var prefBase))
+        {
+            if (!takenBases.Contains(prefBase))
+                return norm;
+
+            var freeBase = AvailableAvatars.FirstOrDefault(a => !takenBases.Contains(a)) ?? "captain";
+            int colon = norm.IndexOf(':');
+            return colon >= 0 ? freeBase + norm[colon..] : freeBase;
+        }
+
+        return AvailableAvatars.FirstOrDefault(a => !takenBases.Contains(a)) ?? "captain";
     }
 
     public (bool Ok, string? Error, LobbyRoom? Room) SetUserAvatar(int userId, string avatarId)
     {
-        var normalized = (avatarId ?? "").Trim().ToLowerInvariant();
-        if (!AvailableAvatars.Contains(normalized, StringComparer.OrdinalIgnoreCase))
+        if (!TryNormalizeAvatarId(avatarId, out var normalized, out var baseAvatar))
             return (false, "Invalid character selection.", null);
 
         foreach (var l in Lobbies.Values)
@@ -273,7 +336,7 @@ public class GameManager(
                 var mySlot = l.Slots.FirstOrDefault(s => s.UserId == userId);
                 if (mySlot == null) continue;
                 bool takenByOther = l.Slots.Any(s => !s.IsBot && s.UserId != userId &&
-                    string.Equals(s.AvatarId, normalized, StringComparison.OrdinalIgnoreCase));
+                    string.Equals(GetBaseAvatar(s.AvatarId), baseAvatar, StringComparison.OrdinalIgnoreCase));
                 if (takenByOther)
                     return (false, "That character is already taken by another player in your party.", null);
 

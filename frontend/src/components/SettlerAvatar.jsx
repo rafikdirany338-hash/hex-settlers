@@ -1,493 +1,1080 @@
-import React, { useEffect, useId, useState } from 'react';
+import React, { useId } from 'react';
+import {
+    CHARACTERS,
+    FIGURINE_CLOAKS,
+    FIGURINE_TONES,
+    parseAvatarSpec
+} from '../avatarSpec.js';
 
-export const CHARACTERS = [
-    { id: 'captain', name: 'Captain', title: 'Explorer', gender: 'male' },
-    { id: 'merchant', name: 'Merchant', title: 'Trader', gender: 'male' },
-    { id: 'navigator', name: 'Navigator', title: 'Wayfarer', gender: 'female' },
-    { id: 'artisan', name: 'Artisan', title: 'Builder', gender: 'female' }
-];
-
-const VALID_CHARACTER_IDS = new Set(CHARACTERS.map((c) => c.id));
-
-// Per-portrait art-directed framing inside circular HUD & hexagonal tabletop medallions
-const PORTRAIT_FRAMING = {
-    captain: {
-        hex: { x: 7, y: 22.5, size: 96 },
-        circle: { x: -1, y: -2.5, size: 66 }
-    },
-    merchant: {
-        hex: { x: 8, y: 26.5, size: 94 },
-        circle: { x: -1, y: 0.5, size: 66 }
-    },
-    navigator: {
-        hex: { x: 7, y: 24.0, size: 96 },
-        circle: { x: -1, y: -1.5, size: 66 }
-    },
-    artisan: {
-        hex: { x: 9, y: 27.0, size: 92 },
-        circle: { x: 0, y: 0, size: 64 }
-    },
-    bot: {
-        hex: { x: 7.5, y: 25.5, size: 95 },
-        circle: { x: -0.5, y: -0.5, size: 65 }
-    }
-};
+export { CHARACTERS };
 
 const SEAT_PALETTES = [
     {
-        coat: '#c94030',
-        coatLight: '#e35d4b',
-        coatDark: '#8c281d',
-        trim: '#f2cf70',
-        hat: '#4a2518',
-        hatLight: '#6b3826',
-        scarf: '#e6b85c',
-        skin: '#e8bfa0',
-        skinLight: '#f6dac4',
-        skinShadow: '#cc9b78',
-        bgTop: '#5c231c',
-        bgBottom: '#261111'
+        light: '#e56250',
+        main: '#c94030',
+        dark: '#7f2116',
+        trim: '#f5d277',
+        scarf: '#eab85a',
+        bgTop: '#5f251e',
+        bgBottom: '#261010',
+        gem: '#ef4444'
     },
     {
-        coat: '#2563eb',
-        coatLight: '#4f86f7',
-        coatDark: '#1a429e',
+        light: '#5a8ef7',
+        main: '#2563eb',
+        dark: '#17388a',
         trim: '#dbeafe',
-        hat: '#1e293b',
-        hatLight: '#334155',
         scarf: '#93c5fd',
-        skin: '#c68c65',
-        skinLight: '#daa682',
-        skinShadow: '#a36b47',
         bgTop: '#1d3c73',
-        bgBottom: '#0e1b33'
+        bgBottom: '#0e1b33',
+        gem: '#3b82f6'
     },
     {
-        coat: '#d97706',
-        coatLight: '#f29b29',
-        coatDark: '#9a5204',
+        light: '#f5a336',
+        main: '#d97706',
+        dark: '#8d4803',
         trim: '#fef3c7',
-        hat: '#3d2817',
-        hatLight: '#5c3e26',
-        scarf: '#fde68a',
-        skin: '#f0cdb0',
-        skinLight: '#fce3cd',
-        skinShadow: '#d4a986',
+        scarf: '#fcd77c',
         bgTop: '#633c12',
-        bgBottom: '#261708'
+        bgBottom: '#261708',
+        gem: '#f59e0b'
     },
     {
-        coat: '#1f8a52',
-        coatLight: '#32ab6b',
-        coatDark: '#145c36',
+        light: '#39b372',
+        main: '#1f8a52',
+        dark: '#125331',
         trim: '#d1fae5',
-        hat: '#26332a',
-        hatLight: '#3c5042',
-        scarf: '#6ee7b7',
-        skin: '#b57b52',
-        skinLight: '#ca936c',
-        skinShadow: '#915c38',
+        scarf: '#77e2ab',
         bgTop: '#174d33',
-        bgBottom: '#0b2218'
+        bgBottom: '#0b2218',
+        gem: '#22c55e'
     }
 ];
 
-// Pointy-top hex medallion vertices centered at (55, 73)
-const HEX_OUTER = '55,22.5 98.7,47.8 98.7,98.2 55,123.5 11.3,98.2 11.3,47.8';
-const HEX_GROOVE = '55,26.5 95.3,49.8 95.3,96.2 55,119.5 14.7,96.2 14.7,49.8';
-const HEX_SEAT = '55,29.0 93.1,51.0 93.1,95.0 55,117.0 16.9,95.0 16.9,51.0';
-const HEX_INNER = '55,32.2 90.3,52.6 90.3,93.4 55,113.8 19.7,93.4 19.7,52.6';
-const HEX_RIVETS = [
-    [55, 25.0],
-    [96.6, 49.0],
-    [96.6, 97.0],
-    [55, 121.0],
-    [13.4, 97.0],
-    [13.4, 49.0]
-];
+const ARCHETYPE_DEFAULTS = {
+    captain: {
+        hair: '#5c311b',
+        hairLight: '#8a5030',
+        skin: { light: '#f6dac4', main: '#e6b896', shadow: '#c28e69' },
+        hatColor: '#45281c',
+        hatLight: '#6b422e',
+        hatDark: '#23130c'
+    },
+    merchant: {
+        hair: '#322219',
+        hairLight: '#593e2e',
+        skin: { light: '#e8bc9a', main: '#cf956c', shadow: '#a66f49' },
+        hatColor: '#5c2c24',
+        hatLight: '#844237',
+        hatDark: '#2e1510'
+    },
+    navigator: {
+        hair: '#1f181c',
+        hairLight: '#453742',
+        skin: { light: '#fce3cd', main: '#ecc4a4', shadow: '#c89874' },
+        hatColor: '#253147',
+        hatLight: '#3f5273',
+        hatDark: '#121926'
+    },
+    artisan: {
+        hair: '#7e371f',
+        hairLight: '#ad5331',
+        skin: { light: '#dca884', main: '#bc8159', shadow: '#905d3a' },
+        hatColor: '#364538',
+        hatLight: '#526855',
+        hatDark: '#1c241d'
+    }
+};
 
-function resolvePalette(seatIndex) {
+function resolveSeatPalette(seatIndex) {
     const n = Number.isFinite(seatIndex) ? Math.trunc(seatIndex) : 0;
     const idx = ((n % SEAT_PALETTES.length) + SEAT_PALETTES.length) % SEAT_PALETTES.length;
-    return { pal: SEAT_PALETTES[idx], safeIndex: idx };
+    return { seatPal: SEAT_PALETTES[idx], safeIndex: idx };
 }
 
-function resolveCharacterId(avatarId, safeIndex) {
-    if (avatarId && VALID_CHARACTER_IDS.has(avatarId)) return avatarId;
-    return CHARACTERS[safeIndex % CHARACTERS.length].id;
+function resolveMaterialPalette(spec, seatPal) {
+    const arch = ARCHETYPE_DEFAULTS[spec.base] || ARCHETYPE_DEFAULTS.captain;
+    const cloakOpt = FIGURINE_CLOAKS.find((c) => c.id === spec.cloak) || FIGURINE_CLOAKS[0];
+    const toneOpt = FIGURINE_TONES.find((t) => t.id === spec.tone) || FIGURINE_TONES[0];
+
+    const cloak = cloakOpt.main ? cloakOpt : seatPal;
+    const customSkin = toneOpt.main ? toneOpt : arch.skin;
+
+    if (spec.finish === 'wood') {
+        return {
+            isCarved: true,
+            stroke: '#2c170b',
+            strokeSoft: '#4f2c16',
+            coatLight: '#c8955c',
+            coat: '#9b6434',
+            coatDark: '#5d371a',
+            trim: '#eed289',
+            scarf: '#b98249',
+            skinLight: '#f0d4a4',
+            skin: '#d7af74',
+            skinShadow: '#a77842',
+            hair: '#5a3218',
+            hairLight: '#7c4926',
+            hatLight: '#b37b46',
+            hat: '#7e4e26',
+            hatDark: '#472811',
+            boots: '#4d2d16',
+            pants: '#6b4222',
+            leather: '#4d2d16',
+            sleeveLight: '#e3be8a',
+            sleeve: '#c7995f',
+            sleeveDark: '#926738',
+            eye: '#26140a',
+            eyeHighlight: '#f7e5be',
+            blush: 'rgba(130, 72, 32, 0.22)',
+            mouth: '#5a331a',
+            metalLight: '#fff0be',
+            metal: '#e0ad4a',
+            metalDark: '#8c5d16',
+            rim: 'rgba(255, 232, 184, 0.42)',
+            plinthTop: '#9c6839',
+            plinthMid: '#683f1f',
+            plinthBot: '#39210e',
+            plinthRim: '#e8bd5c',
+            bgTop: '#4e3522',
+            bgBottom: '#21150c',
+            grainOpacity: 0.22
+        };
+    }
+
+    if (spec.finish === 'bronze') {
+        return {
+            isCarved: true,
+            stroke: '#221810',
+            strokeSoft: '#3d2f22',
+            coatLight: '#cfa064',
+            coat: '#956838',
+            coatDark: '#4f3821',
+            trim: '#fce19a',
+            scarf: '#b5844a',
+            skinLight: '#f2cc8f',
+            skin: '#c99754',
+            skinShadow: '#855c2e',
+            hair: '#4a3a2c',
+            hairLight: '#705840',
+            hatLight: '#c49354',
+            hat: '#7d5730',
+            hatDark: '#3f2e1d',
+            boots: '#3b3328',
+            pants: '#58442e',
+            leather: '#3b2c1d',
+            sleeveLight: '#dfb577',
+            sleeve: '#aa7a42',
+            sleeveDark: '#694926',
+            eye: '#1c1510',
+            eyeHighlight: '#fff4cf',
+            blush: 'rgba(65, 118, 98, 0.16)',
+            mouth: '#4a311c',
+            metalLight: '#fff6cc',
+            metal: '#ecc15f',
+            metalDark: '#875714',
+            rim: 'rgba(255, 239, 188, 0.56)',
+            plinthTop: '#7a6345',
+            plinthMid: '#4c3f2e',
+            plinthBot: '#25211a',
+            plinthRim: '#f1c764',
+            bgTop: '#453b2d',
+            bgBottom: '#1c1914',
+            grainOpacity: 0
+        };
+    }
+
+    if (spec.finish === 'ivory') {
+        return {
+            isCarved: true,
+            stroke: '#3c3128',
+            strokeSoft: '#6a5b4d',
+            coatLight: '#fffdf7',
+            coat: '#e6dbc8',
+            coatDark: '#b9aa92',
+            trim: '#ecc358',
+            scarf: '#dfd2bc',
+            skinLight: '#ffffff',
+            skin: '#f2e8d8',
+            skinShadow: '#c7b8a2',
+            hair: '#c9baa2',
+            hairLight: '#e5dac7',
+            hatLight: '#fffdf7',
+            hat: '#dfd3bf',
+            hatDark: '#a89882',
+            boots: '#a99982',
+            pants: '#d4c8b4',
+            leather: '#b5842a',
+            sleeveLight: '#ffffff',
+            sleeve: '#eee5d5',
+            sleeveDark: '#c9bba5',
+            eye: '#3c3024',
+            eyeHighlight: '#ffffff',
+            blush: 'rgba(205, 165, 130, 0.18)',
+            mouth: '#7b6856',
+            metalLight: '#fff7d4',
+            metal: '#f1c453',
+            metalDark: '#a37117',
+            rim: 'rgba(255, 255, 255, 0.72)',
+            plinthTop: '#4b5563',
+            plinthMid: '#262d38',
+            plinthBot: '#12161d',
+            plinthRim: '#f4cd68',
+            bgTop: '#404856',
+            bgBottom: '#1a1f27',
+            grainOpacity: 0
+        };
+    }
+
+    // Default: hand-painted miniature resin
+    return {
+        isCarved: false,
+        stroke: '#1d140f',
+        strokeSoft: '#3d2a20',
+        coatLight: cloak.light,
+        coat: cloak.main,
+        coatDark: cloak.dark,
+        trim: cloak.trim,
+        scarf: cloak.scarf,
+        skinLight: customSkin.light,
+        skin: customSkin.main,
+        skinShadow: customSkin.shadow,
+        hair: arch.hair,
+        hairLight: arch.hairLight,
+        hatLight: arch.hatLight,
+        hat: arch.hatColor,
+        hatDark: arch.hatDark,
+        boots: '#472d1c',
+        pants: '#3a302b',
+        leather: '#452817',
+        sleeveLight: '#fffaf0',
+        sleeve: '#ede0ca',
+        sleeveDark: '#c4b196',
+        eye: '#1c140e',
+        eyeHighlight: '#ffffff',
+        blush: 'rgba(218, 108, 92, 0.24)',
+        mouth: '#7c4133',
+        metalLight: '#fff5c8',
+        metal: '#ecc15e',
+        metalDark: '#9e6817',
+        rim: 'rgba(255, 249, 232, 0.34)',
+        plinthTop: '#5e412c',
+        plinthMid: '#3a2518',
+        plinthBot: '#1d120b',
+        plinthRim: '#e9bf5d',
+        bgTop: cloak.bgTop || seatPal.bgTop,
+        bgBottom: cloak.bgBottom || seatPal.bgBottom,
+        grainOpacity: 0
+    };
 }
 
 function resolveBotTier(botDifficulty) {
     if (botDifficulty === 'Hard' || botDifficulty === 2) {
-        return { color: '#f59e0b', glow: '#fde68a', pips: 3 };
+        return {
+            key: 'hard',
+            pips: 3,
+            armorLight: '#475569',
+            armorMid: '#1e293b',
+            armorDark: '#0b1120',
+            trimLight: '#fff6cc',
+            trimMid: '#f5b832',
+            trimDark: '#9c630c',
+            visor: '#f59e0b',
+            visorGlow: '#fef08a',
+            plinthTop: '#334155',
+            plinthMid: '#1e293b',
+            plinthBot: '#090f1d'
+        };
     }
     if (botDifficulty === 'Easy' || botDifficulty === 0) {
-        return { color: '#60a5fa', glow: '#bfdbfe', pips: 1 };
+        return {
+            key: 'easy',
+            pips: 1,
+            armorLight: '#cbd5e1',
+            armorMid: '#7e8fa3',
+            armorDark: '#3f4f63',
+            trimLight: '#fff3c4',
+            trimMid: '#d9b15f',
+            trimDark: '#876424',
+            visor: '#38bdf8',
+            visorGlow: '#bae6fd',
+            plinthTop: '#64748b',
+            plinthMid: '#3f4d60',
+            plinthBot: '#1e293b'
+        };
     }
-    return { color: '#34d399', glow: '#a7f3d0', pips: 2 };
+    return {
+        key: 'medium',
+        pips: 2,
+        armorLight: '#d89b6e',
+        armorMid: '#9a603a',
+        armorDark: '#4f2f1c',
+        trimLight: '#fff2c2',
+        trimMid: '#eab354',
+        trimDark: '#8f5e16',
+        visor: '#10b981',
+        visorGlow: '#a7f3d0',
+        plinthTop: '#6b4730',
+        plinthMid: '#432c1d',
+        plinthBot: '#21150e'
+    };
 }
 
-function renderSharedDefs(uid, pal, tierColor) {
+function renderMaterialDefs(uid, mat, seatPal, tier) {
     return (
         <defs>
-            <linearGradient id={`${uid}-coat`} x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stopColor={pal.coatLight} />
-                <stop offset="52%" stopColor={pal.coat} />
-                <stop offset="100%" stopColor={pal.coatDark} />
+            <linearGradient id={`${uid}-coat`} x1="12%" y1="4%" x2="88%" y2="96%">
+                <stop offset="0%" stopColor={mat.coatLight} />
+                <stop offset="48%" stopColor={mat.coat} />
+                <stop offset="100%" stopColor={mat.coatDark} />
             </linearGradient>
-            <linearGradient id={`${uid}-coat-dark`} x1="0%" y1="0%" x2="0%" y2="100%">
-                <stop offset="0%" stopColor={pal.coat} />
-                <stop offset="100%" stopColor={pal.coatDark} />
+            <linearGradient id={`${uid}-coat-side`} x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stopColor={mat.coat} />
+                <stop offset="100%" stopColor={mat.coatDark} />
             </linearGradient>
-            <radialGradient id={`${uid}-skin`} cx="36%" cy="32%" r="68%">
-                <stop offset="0%" stopColor={pal.skinLight} />
-                <stop offset="58%" stopColor={pal.skin} />
-                <stop offset="100%" stopColor={pal.skinShadow} />
+            <linearGradient id={`${uid}-sleeve`} x1="10%" y1="0%" x2="90%" y2="100%">
+                <stop offset="0%" stopColor={mat.sleeveLight} />
+                <stop offset="55%" stopColor={mat.sleeve} />
+                <stop offset="100%" stopColor={mat.sleeveDark} />
+            </linearGradient>
+            <radialGradient id={`${uid}-skin`} cx="35%" cy="30%" r="68%">
+                <stop offset="0%" stopColor={mat.skinLight} />
+                <stop offset="58%" stopColor={mat.skin} />
+                <stop offset="100%" stopColor={mat.skinShadow} />
             </radialGradient>
-            <linearGradient id={`${uid}-gold`} x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stopColor="#fff3bd" />
-                <stop offset="48%" stopColor="#f2cf70" />
-                <stop offset="100%" stopColor="#b87e1c" />
+            <linearGradient id={`${uid}-hair`} x1="15%" y1="0%" x2="85%" y2="100%">
+                <stop offset="0%" stopColor={mat.hairLight} />
+                <stop offset="55%" stopColor={mat.hair} />
+                <stop offset="100%" stopColor={mat.stroke} />
             </linearGradient>
-            <linearGradient id={`${uid}-hat`} x1="20%" y1="0%" x2="80%" y2="100%">
-                <stop offset="0%" stopColor={pal.hatLight} />
-                <stop offset="55%" stopColor={pal.hat} />
-                <stop offset="100%" stopColor="#1b120c" />
+            <linearGradient id={`${uid}-hat`} x1="15%" y1="0%" x2="85%" y2="100%">
+                <stop offset="0%" stopColor={mat.hatLight} />
+                <stop offset="52%" stopColor={mat.hat} />
+                <stop offset="100%" stopColor={mat.hatDark} />
             </linearGradient>
-            <linearGradient id={`${uid}-cream`} x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stopColor="#fffbf2" />
-                <stop offset="100%" stopColor="#dfd1b7" />
+            <linearGradient id={`${uid}-metal`} x1="10%" y1="0%" x2="90%" y2="100%">
+                <stop offset="0%" stopColor={mat.metalLight} />
+                <stop offset="46%" stopColor={mat.metal} />
+                <stop offset="100%" stopColor={mat.metalDark} />
             </linearGradient>
-            <linearGradient id={`${uid}-steel`} x1="15%" y1="0%" x2="85%" y2="100%">
-                <stop offset="0%" stopColor="#94a3b8" />
-                <stop offset="48%" stopColor="#64748b" />
-                <stop offset="100%" stopColor="#334155" />
+            <linearGradient id={`${uid}-seat`} x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stopColor={seatPal.light} />
+                <stop offset="50%" stopColor={seatPal.main} />
+                <stop offset="100%" stopColor={seatPal.dark} />
             </linearGradient>
-            <linearGradient id={`${uid}-steel-dark`} x1="0%" y1="0%" x2="0%" y2="100%">
-                <stop offset="0%" stopColor="#475569" />
-                <stop offset="100%" stopColor="#1e293b" />
+            <linearGradient id={`${uid}-plinth`} x1="0%" y1="0%" x2="100%" y2="0%">
+                <stop offset="0%" stopColor={mat.plinthBot} />
+                <stop offset="28%" stopColor={mat.plinthTop} />
+                <stop offset="52%" stopColor={mat.plinthMid} />
+                <stop offset="80%" stopColor={mat.plinthTop} />
+                <stop offset="100%" stopColor={mat.plinthBot} />
             </linearGradient>
-            <radialGradient id={`${uid}-led`} cx="35%" cy="35%" r="65%">
-                <stop offset="0%" stopColor="#ffffff" stopOpacity="0.92" />
-                <stop offset="40%" stopColor={tierColor} />
-                <stop offset="100%" stopColor={tierColor} stopOpacity="0.85" />
+            <radialGradient id={`${uid}-plinth-top`} cx="40%" cy="35%" r="65%">
+                <stop offset="0%" stopColor={mat.plinthTop} />
+                <stop offset="100%" stopColor={mat.plinthBot} />
             </radialGradient>
-            <radialGradient id={`${uid}-portrait-bg`} cx="38%" cy="28%" r="74%">
-                <stop offset="0%" stopColor={pal.coatLight} stopOpacity="0.52" />
-                <stop offset="46%" stopColor={pal.bgTop} />
-                <stop offset="100%" stopColor={pal.bgBottom} />
+            <radialGradient id={`${uid}-lantern-glow`} cx="50%" cy="50%" r="50%">
+                <stop offset="0%" stopColor="#fff7c2" stopOpacity="0.95" />
+                <stop offset="42%" stopColor="#f59e0b" stopOpacity="0.52" />
+                <stop offset="100%" stopColor="#f59e0b" stopOpacity="0" />
             </radialGradient>
-            <radialGradient id={`${uid}-bot-bg`} cx="38%" cy="28%" r="74%">
-                <stop offset="0%" stopColor="#334155" />
-                <stop offset="56%" stopColor="#1e293b" />
-                <stop offset="100%" stopColor="#0f172a" />
+            <radialGradient id={`${uid}-portrait-bg`} cx="36%" cy="28%" r="74%">
+                <stop offset="0%" stopColor={mat.bgTop} />
+                <stop offset="62%" stopColor={mat.bgBottom} />
+                <stop offset="100%" stopColor="#090c12" />
             </radialGradient>
-            <linearGradient id={`${uid}-brass-rim`} x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stopColor="#fff4c4" />
-                <stop offset="28%" stopColor="#ecc363" />
-                <stop offset="62%" stopColor="#b2781e" />
-                <stop offset="84%" stopColor="#7d4f12" />
-                <stop offset="100%" stopColor="#f3d482" />
-            </linearGradient>
-            <linearGradient id={`${uid}-brass-bevel`} x1="12%" y1="4%" x2="88%" y2="96%">
-                <stop offset="0%" stopColor="#fff7d6" />
-                <stop offset="24%" stopColor="#e8bd5c" />
-                <stop offset="54%" stopColor="#a8701d" />
-                <stop offset="82%" stopColor="#6e4410" />
-                <stop offset="100%" stopColor="#e2b454" />
-            </linearGradient>
-            <linearGradient id={`${uid}-walnut`} x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stopColor="#4c3322" />
-                <stop offset="48%" stopColor="#2f1e14" />
-                <stop offset="100%" stopColor="#19100b" />
-            </linearGradient>
-            <radialGradient id={`${uid}-vignette`} cx="50%" cy="46%" r="56%">
-                <stop offset="62%" stopColor="#000000" stopOpacity="0" />
-                <stop offset="100%" stopColor="#0b0e14" stopOpacity="0.42" />
-            </radialGradient>
-            <linearGradient id={`${uid}-glass-glint`} x1="10%" y1="5%" x2="65%" y2="60%">
-                <stop offset="0%" stopColor="#fffbeb" stopOpacity="0.22" />
-                <stop offset="42%" stopColor="#fffbeb" stopOpacity="0.04" />
-                <stop offset="100%" stopColor="#fffbeb" stopOpacity="0" />
-            </linearGradient>
             <radialGradient id={`${uid}-leader-aura`} cx="50%" cy="48%" r="52%">
-                <stop offset="25%" stopColor="#fde68a" stopOpacity="0.52" />
+                <stop offset="20%" stopColor="#fde68a" stopOpacity="0.55" />
                 <stop offset="62%" stopColor="#d99316" stopOpacity="0.22" />
                 <stop offset="100%" stopColor="#d99316" stopOpacity="0" />
+            </radialGradient>
+            <linearGradient id={`${uid}-bot-armor`} x1="12%" y1="4%" x2="88%" y2="96%">
+                <stop offset="0%" stopColor={tier.armorLight} />
+                <stop offset="50%" stopColor={tier.armorMid} />
+                <stop offset="100%" stopColor={tier.armorDark} />
+            </linearGradient>
+            <linearGradient id={`${uid}-bot-trim`} x1="10%" y1="0%" x2="90%" y2="100%">
+                <stop offset="0%" stopColor={tier.trimLight} />
+                <stop offset="50%" stopColor={tier.trimMid} />
+                <stop offset="100%" stopColor={tier.trimDark} />
+            </linearGradient>
+            <radialGradient id={`${uid}-bot-visor`} cx="35%" cy="32%" r="68%">
+                <stop offset="0%" stopColor="#ffffff" stopOpacity="0.95" />
+                <stop offset="38%" stopColor={tier.visorGlow} />
+                <stop offset="72%" stopColor={tier.visor} />
+                <stop offset="100%" stopColor="#0b1120" />
+            </radialGradient>
+            <linearGradient id={`${uid}-bot-plinth`} x1="0%" y1="0%" x2="100%" y2="0%">
+                <stop offset="0%" stopColor={tier.plinthBot} />
+                <stop offset="32%" stopColor={tier.plinthTop} />
+                <stop offset="58%" stopColor={tier.plinthMid} />
+                <stop offset="84%" stopColor={tier.plinthTop} />
+                <stop offset="100%" stopColor={tier.plinthBot} />
+            </linearGradient>
+            <radialGradient id={`${uid}-vignette`} cx="50%" cy="46%" r="58%">
+                <stop offset="60%" stopColor="#000000" stopOpacity="0" />
+                <stop offset="100%" stopColor="#070a10" stopOpacity="0.44" />
             </radialGradient>
         </defs>
     );
 }
 
-function renderCharacterArt(characterId, pal, isLeader, uid, portraitMode = false) {
-    const coatFill = `url(#${uid}-coat)`;
-    const coatDarkFill = `url(#${uid}-coat-dark)`;
-    const skinFill = `url(#${uid}-skin)`;
-    const goldFill = `url(#${uid}-gold)`;
-    const hatFill = `url(#${uid}-hat)`;
-    const creamFill = `url(#${uid}-cream)`;
-
-    if (characterId === 'merchant') {
-        return (
-            <>
-                {!portraitMode && (
-                    <>
-                        <rect x="38" y="114" width="13" height="27" rx="5" fill="#2c2420" stroke="#1b140d" strokeWidth="2.2" />
-                        <rect x="59" y="114" width="13" height="27" rx="5" fill="#2c2420" stroke="#1b140d" strokeWidth="2.2" />
-                        <path d="M34 136 Q34 132 42 132 H51 V145 H34 Z" fill="#52321e" stroke="#1b140d" strokeWidth="2.1" strokeLinejoin="round" />
-                        <path d="M59 132 H68 Q76 132 76 136 V145 H59 Z" fill="#52321e" stroke="#1b140d" strokeWidth="2.1" strokeLinejoin="round" />
-                        <path d="M37 136 H47" stroke="rgba(255, 240, 210, 0.25)" strokeWidth="1.4" strokeLinecap="round" />
-                        <path d="M63 136 H73" stroke="rgba(255, 240, 210, 0.25)" strokeWidth="1.4" strokeLinecap="round" />
-                    </>
-                )}
-                <path d="M29 66 C18 71 16 90 21 107 L32 105 C30 92 31 82 35 76 Z" fill={creamFill} stroke="#1b140d" strokeWidth="2.1" strokeLinejoin="round" />
-                <path d="M81 66 C92 71 94 90 89 107 L78 105 C80 92 79 82 75 76 Z" fill={creamFill} stroke="#1b140d" strokeWidth="2.1" strokeLinejoin="round" />
-                {!portraitMode && (
-                    <>
-                        <circle cx="25" cy="108" r="5" fill={skinFill} stroke="#1b140d" strokeWidth="1.8" />
-                        <circle cx="85" cy="108" r="5" fill={skinFill} stroke="#1b140d" strokeWidth="1.8" />
-                    </>
-                )}
-                <path d="M33 64 L77 64 L80 116 C64 120 46 120 30 116 Z" fill={coatDarkFill} stroke="#1b140d" strokeWidth="2.2" strokeLinejoin="round" />
-                <path d="M35 64 L75 64 L74 102 L36 102 Z" fill={coatFill} stroke="#1b140d" strokeWidth="2" strokeLinejoin="round" />
-                <path d="M38 66 L48 66 L46 95 L38 95 Z" fill="rgba(255, 255, 255, 0.12)" />
-                <path d="M40 65 Q55 83 70 65" fill="none" stroke={goldFill} strokeWidth="2.7" strokeLinecap="round" />
-                <circle cx="55" cy="81" r="4.6" fill={goldFill} stroke="#3b2416" strokeWidth="1.5" />
-                <circle cx="53.8" cy="79.8" r="1.2" fill="#fff9db" opacity="0.85" />
-                <line x1="36" y1="65" x2="73" y2="104" stroke="#5c3a1d" strokeWidth="4" />
-                {!portraitMode && (
-                    <>
-                        <rect x="65" y="100" width="14" height="14" rx="3" fill="#7c4a21" stroke="#1b140d" strokeWidth="1.8" />
-                        <rect x="31" y="96" width="48" height="7" rx="2" fill="#3a2314" stroke="#1b140d" strokeWidth="1.8" />
-                        <rect x="49" y="95" width="12" height="9" rx="2" fill={goldFill} stroke="#3b2416" strokeWidth="1.6" />
-                    </>
-                )}
-                <ellipse cx="55" cy="62" rx="7" ry="4" fill={pal.skinShadow} />
-                <circle cx="55" cy="42" r="18" fill={skinFill} stroke="#1b140d" strokeWidth="2.2" />
-                <ellipse cx="44" cy="46.5" rx="3.2" ry="1.8" fill="rgba(216, 102, 82, 0.22)" />
-                <ellipse cx="66" cy="46.5" rx="3.2" ry="1.8" fill="rgba(216, 102, 82, 0.22)" />
-                <path d="M37 38 C37 26 73 26 73 38 C68 33 42 33 37 38 Z" fill="#2d1f18" />
-                <path d="M47 54 Q55 62 63 54 Q59 57 55 57 Q51 57 47 54 Z" fill="#2d1f18" />
-                <path d="M45 38 Q48.5 36.4 52 38" fill="none" stroke="#2d1f18" strokeWidth="1.5" strokeLinecap="round" />
-                <path d="M58 38 Q61.5 36.4 65 38" fill="none" stroke="#2d1f18" strokeWidth="1.5" strokeLinecap="round" />
-                <circle cx="48.5" cy="42" r="2.25" fill="#1b140d" />
-                <circle cx="61.5" cy="42" r="2.25" fill="#1b140d" />
-                <circle cx="47.8" cy="41.2" r="0.75" fill="#ffffff" opacity="0.9" />
-                <circle cx="60.8" cy="41.2" r="0.75" fill="#ffffff" opacity="0.9" />
-                <path d="M49 49 Q55 53.5 61 49" fill="none" stroke="#6b3e2e" strokeWidth="1.8" strokeLinecap="round" />
-                <path d="M33 31 C33 17 72 13 78 27 C80 31 74 35 66 34 C53 31 41 33 33 31 Z" fill={coatFill} stroke="#1b140d" strokeWidth="2.2" strokeLinejoin="round" />
-                <path d="M40 25 Q54 18 68 23" fill="none" stroke="rgba(255, 255, 255, 0.24)" strokeWidth="2" strokeLinecap="round" />
-                <path d="M72 22 Q86 12 84 4 Q76 11 70 20 Z" fill={isLeader ? goldFill : pal.trim} stroke="#3b2416" strokeWidth="1.5" strokeLinejoin="round" />
-            </>
-        );
-    }
-
-    if (characterId === 'navigator') {
-        return (
-            <>
-                {!portraitMode && (
-                    <>
-                        <line x1="20" y1="22" x2="29" y2="144" stroke="#5b3a1e" strokeWidth="4.6" strokeLinecap="round" />
-                        <line x1="19.5" y1="24" x2="26.5" y2="115" stroke="rgba(255, 232, 190, 0.22)" strokeWidth="1.4" strokeLinecap="round" />
-                        <circle cx="19" cy="19" r="5" fill={isLeader ? goldFill : '#93c5fd'} stroke="#2a1a0d" strokeWidth="1.8" />
-                        <circle cx="17.5" cy="17.4" r="1.4" fill="#ffffff" opacity="0.85" />
-                    </>
-                )}
-                <path d="M34 38 C28 56 26 78 33 98 L77 98 C84 78 82 56 76 38 Z" fill="#1f1716" stroke="#140d0c" strokeWidth="2" />
-                <path d="M36 48 C32 62 32 76 35 88" fill="none" stroke="rgba(160, 145, 190, 0.2)" strokeWidth="2" strokeLinecap="round" />
-                {!portraitMode && (
-                    <>
-                        <ellipse cx="44" cy="141" rx="8" ry="5" fill="#4a2c1a" stroke="#1b140d" strokeWidth="2" />
-                        <ellipse cx="66" cy="141" rx="8" ry="5" fill="#4a2c1a" stroke="#1b140d" strokeWidth="2" />
-                    </>
-                )}
-                <path d="M32 68 C24 76 23 93 26 106 L34 105 C33 93 34 83 37 77 Z" fill={creamFill} stroke="#1b140d" strokeWidth="2" strokeLinejoin="round" />
-                <path d="M78 68 C86 76 87 93 84 106 L76 105 C77 93 76 83 73 77 Z" fill={creamFill} stroke="#1b140d" strokeWidth="2" strokeLinejoin="round" />
-                {!portraitMode && (
-                    <>
-                        <circle cx="29" cy="107" r="4.6" fill={skinFill} stroke="#1b140d" strokeWidth="1.7" />
-                        <circle cx="81" cy="107" r="4.6" fill={skinFill} stroke="#1b140d" strokeWidth="1.7" />
-                    </>
-                )}
-                <path d="M37 64 L73 64 L71 89 L84 139 Q55 144 26 139 L39 89 Z" fill={coatFill} stroke="#1b140d" strokeWidth="2.2" strokeLinejoin="round" />
-                <path d="M43 66 L51 66 L44 136 L34 135 Z" fill="rgba(255, 255, 255, 0.11)" />
-                {!portraitMode && (
-                    <>
-                        <path d="M29 131 Q55 135 81 131" fill="none" stroke={pal.trim} strokeWidth="4.2" strokeLinecap="round" />
-                        <rect x="37" y="84" width="36" height="6.5" rx="2" fill={pal.trim} stroke="#3b2416" strokeWidth="1.6" />
-                        <circle cx="55" cy="87.2" r="4" fill={goldFill} stroke="#3b2416" strokeWidth="1.5" />
-                    </>
-                )}
-                <path d="M41 64 Q55 75 69 64" fill="none" stroke={pal.trim} strokeWidth="2.4" strokeLinecap="round" />
-                <circle cx="55" cy="73" r="3.4" fill={goldFill} stroke="#3b2416" strokeWidth="1.3" />
-                <circle cx="54.2" cy="72" r="0.9" fill="#fff9db" opacity="0.85" />
-                <ellipse cx="55" cy="61" rx="6.5" ry="3.8" fill={pal.skinShadow} />
-                <circle cx="55" cy="42" r="17.5" fill={skinFill} stroke="#1b140d" strokeWidth="2.2" />
-                <ellipse cx="44" cy="46.5" rx="3.2" ry="1.8" fill="rgba(222, 108, 92, 0.24)" />
-                <ellipse cx="66" cy="46.5" rx="3.2" ry="1.8" fill="rgba(222, 108, 92, 0.24)" />
-                <path d="M37 40 C37 22 73 22 73 40 C66 30 48 28 37 40 Z" fill="#1f1716" />
-                <path d="M44 27 Q55 23 65 27" fill="none" stroke="rgba(210, 220, 255, 0.22)" strokeWidth="1.8" strokeLinecap="round" />
-                <circle cx="48.5" cy="42.5" r="2.25" fill="#1b140d" />
-                <circle cx="61.5" cy="42.5" r="2.25" fill="#1b140d" />
-                <circle cx="47.8" cy="41.7" r="0.75" fill="#ffffff" opacity="0.9" />
-                <circle cx="60.8" cy="41.7" r="0.75" fill="#ffffff" opacity="0.9" />
-                <path d="M49.5 50 Q55 54 60.5 50" fill="none" stroke="#8a4438" strokeWidth="1.8" strokeLinecap="round" />
-                <path d="M39 33 Q55 26 71 33" fill="none" stroke={goldFill} strokeWidth="2.7" strokeLinecap="round" />
-                {isLeader && <polygon points="55,22 59,28 55,31 51,28" fill={goldFill} stroke="#3b2416" strokeWidth="1.2" />}
-            </>
-        );
-    }
-
-    if (characterId === 'artisan') {
-        return (
-            <>
-                <path d="M36 38 C32 54 30 72 34 86 L76 86 C80 72 78 54 74 38 Z" fill="#7c341d" stroke="#2d1209" strokeWidth="2" />
-                <path d="M72 52 Q83 68 78 92 Q74 96 71 91 Q74 72 67 56 Z" fill="#8f3d22" stroke="#2d1209" strokeWidth="1.8" />
-                <path d="M73 61 Q78 70 75 84" fill="none" stroke="rgba(255, 195, 145, 0.28)" strokeWidth="1.6" strokeLinecap="round" />
-                {!portraitMode && (
-                    <>
-                        <circle cx="75.5" cy="92" r="3" fill={goldFill} stroke="#3b2416" strokeWidth="1.3" />
-                        <ellipse cx="44" cy="141" rx="8" ry="5" fill="#3a2314" stroke="#1b140d" strokeWidth="2" />
-                        <ellipse cx="66" cy="141" rx="8" ry="5" fill="#3a2314" stroke="#1b140d" strokeWidth="2" />
-                    </>
-                )}
-                <path d="M31 68 C22 76 21 93 25 106 L34 105 C32 93 33 83 36 77 Z" fill={coatDarkFill} stroke="#1b140d" strokeWidth="2" strokeLinejoin="round" />
-                <path d="M79 68 C88 76 89 93 85 106 L76 105 C78 93 77 83 74 77 Z" fill={coatDarkFill} stroke="#1b140d" strokeWidth="2" strokeLinejoin="round" />
-                {!portraitMode && (
-                    <>
-                        <circle cx="29" cy="107" r="4.6" fill={skinFill} stroke="#1b140d" strokeWidth="1.7" />
-                        <circle cx="81" cy="107" r="4.6" fill={skinFill} stroke="#1b140d" strokeWidth="1.7" />
-                    </>
-                )}
-                <path d="M36 64 L74 64 L73 91 L85 139 Q55 144 25 139 L37 91 Z" fill={coatFill} stroke="#1b140d" strokeWidth="2.2" strokeLinejoin="round" />
-                <path d="M48 64 L62 64 L66 139 L44 139 Z" fill={pal.trim} opacity="0.92" stroke="#1b140d" strokeWidth="1.3" />
-                <path d="M31 66 Q55 82 79 66 L76 59 Q55 68 34 59 Z" fill={coatDarkFill} stroke="#1b140d" strokeWidth="2" strokeLinejoin="round" />
-                <path d="M36 63 Q55 72 74 63" fill="none" stroke="rgba(255, 240, 200, 0.25)" strokeWidth="1.4" strokeLinecap="round" />
-                {!portraitMode && (
-                    <>
-                        <rect x="36" y="88" width="38" height="6.5" rx="2" fill="#3a2314" stroke="#1b140d" strokeWidth="1.7" />
-                        <polygon points="55,85 61,88.5 61,94 55,97.5 49,94 49,88.5" fill={goldFill} stroke="#3b2416" strokeWidth="1.4" />
-                    </>
-                )}
-                <ellipse cx="55" cy="61" rx="6.5" ry="3.8" fill={pal.skinShadow} />
-                <circle cx="55" cy="42" r="17.5" fill={skinFill} stroke="#1b140d" strokeWidth="2.2" />
-                <ellipse cx="44" cy="46.5" rx="3.2" ry="1.8" fill="rgba(222, 108, 92, 0.24)" />
-                <ellipse cx="66" cy="46.5" rx="3.2" ry="1.8" fill="rgba(222, 108, 92, 0.24)" />
-                <path d="M37 40 C37 21 73 21 73 40 C68 30 58 28 55 33 C52 28 42 30 37 40 Z" fill="#7c341d" />
-                <path d="M43 26 Q55 22 67 26" fill="none" stroke="rgba(255, 198, 145, 0.34)" strokeWidth="1.8" strokeLinecap="round" />
-                <circle cx="48.5" cy="42.5" r="2.25" fill="#1b140d" />
-                <circle cx="61.5" cy="42.5" r="2.25" fill="#1b140d" />
-                <circle cx="47.8" cy="41.7" r="0.75" fill="#ffffff" opacity="0.9" />
-                <circle cx="60.8" cy="41.7" r="0.75" fill="#ffffff" opacity="0.9" />
-                <path d="M49.5 50 Q55 54 60.5 50" fill="none" stroke="#8a4438" strokeWidth="1.8" strokeLinecap="round" />
-                <path d="M38.5 34 Q55 28 71.5 34" fill="none" stroke={goldFill} strokeWidth="3" strokeLinecap="round" />
-                <circle cx="55" cy="29.5" r={isLeader ? 4 : 3.2} fill={isLeader ? '#fde047' : goldFill} stroke="#3b2416" strokeWidth="1.4" />
-                <circle cx="54" cy="28.6" r="0.9" fill="#ffffff" opacity="0.85" />
-            </>
-        );
-    }
+function renderPlinth(uid, mat, seatPal, isBot, tier) {
+    const bodyFill = isBot ? `url(#${uid}-bot-plinth)` : `url(#${uid}-plinth)`;
+    const rimFill = isBot ? `url(#${uid}-bot-trim)` : `url(#${uid}-metal)`;
+    const strokeCol = isBot ? '#0b1120' : mat.stroke;
 
     return (
-        <>
-            {isLeader && !portraitMode && (
-                <g>
-                    <line x1="21" y1="20" x2="29" y2="144" stroke="#4a2e16" strokeWidth="5" strokeLinecap="round" />
-                    <line x1="20.5" y1="22" x2="27" y2="118" stroke="rgba(255, 232, 190, 0.22)" strokeWidth="1.4" strokeLinecap="round" />
-                    <circle cx="20" cy="18" r="5" fill={goldFill} stroke="#3b2416" strokeWidth="1.8" />
-                    <circle cx="18.6" cy="16.5" r="1.4" fill="#fffdf2" opacity="0.85" />
-                </g>
-            )}
-            {!portraitMode && (
-                <>
-                    <rect x="37" y="114" width="14" height="27" rx="5" fill="#3a2f2a" stroke="#1b140d" strokeWidth="2.2" />
-                    <rect x="59" y="114" width="14" height="27" rx="5" fill="#3a2f2a" stroke="#1b140d" strokeWidth="2.2" />
-                    <path d="M33 136 Q33 132 41 132 H51 V145 H33 Q30 142 33 136 Z" fill="#4a2c1a" stroke="#1b140d" strokeWidth="2.1" strokeLinejoin="round" />
-                    <path d="M59 132 H69 Q77 132 77 136 Q80 142 77 145 H59 Z" fill="#4a2c1a" stroke="#1b140d" strokeWidth="2.1" strokeLinejoin="round" />
-                    <path d="M36 136 H47" stroke="rgba(255, 240, 210, 0.24)" strokeWidth="1.4" strokeLinecap="round" />
-                    <path d="M63 136 H74" stroke="rgba(255, 240, 210, 0.24)" strokeWidth="1.4" strokeLinecap="round" />
-                    <path d="M32 64 Q55 58 78 64 L85 118 Q55 126 25 118 Z" fill={coatDarkFill} stroke="#1b140d" strokeWidth="2.2" strokeLinejoin="round" />
-                </>
-            )}
-            <path d="M29 68 C19 72 17 92 21 108 L31 106 C30 92 31 82 35 76 Z" fill={coatFill} stroke="#1b140d" strokeWidth="2.1" strokeLinejoin="round" />
-            <path d="M81 68 C91 72 93 92 89 108 L79 106 C80 92 79 82 75 76 Z" fill={coatFill} stroke="#1b140d" strokeWidth="2.1" strokeLinejoin="round" />
-            {!portraitMode && (
-                <>
-                    <circle cx="25" cy="109" r="5" fill={skinFill} stroke="#1b140d" strokeWidth="1.8" />
-                    <circle cx="85" cy="109" r="5" fill={skinFill} stroke="#1b140d" strokeWidth="1.8" />
-                </>
-            )}
-            <path d="M32 64 L78 64 L81 116 C64 121 46 121 29 116 Z" fill={coatFill} stroke="#1b140d" strokeWidth="2.3" strokeLinejoin="round" />
-            <path d="M35 66 L46 66 L44 114 L33 113 Z" fill="rgba(255, 255, 255, 0.1)" />
-            <rect x="49" y="64" width="12" height="53" fill={pal.trim} opacity="0.92" />
-            <line x1="55" y1="64" x2="55" y2="117" stroke="#1b140d" strokeWidth="1.5" opacity="0.4" />
-            {!portraitMode && (
-                <>
-                    <rect x="30" y="96" width="50" height="8" rx="2" fill="#3a2314" stroke="#1b140d" strokeWidth="1.9" />
-                    <rect x="49" y="95" width="12" height="10" rx="2" fill={goldFill} stroke="#3b2416" strokeWidth="1.8" />
-                </>
-            )}
-            <path d="M36 60 Q55 72 74 60 L72 68 Q55 80 38 68 Z" fill={pal.scarf} stroke="#1b140d" strokeWidth="1.8" strokeLinejoin="round" />
-            <path d="M40 64 Q55 72 70 64" fill="none" stroke="rgba(255, 255, 255, 0.28)" strokeWidth="1.4" strokeLinecap="round" />
-            <circle cx="55" cy="42" r="18" fill={skinFill} stroke="#1b140d" strokeWidth="2.2" />
-            <ellipse cx="44" cy="45.5" rx="3" ry="1.6" fill="rgba(216, 102, 82, 0.2)" />
-            <ellipse cx="66" cy="45.5" rx="3" ry="1.6" fill="rgba(216, 102, 82, 0.2)" />
-            <path d="M39 46 C39 60 71 60 71 46 C66 52 44 52 39 46 Z" fill="#6b341a" stroke="#2d140a" strokeWidth="1.4" />
-            <path d="M45 53 Q55 57.5 65 53" fill="none" stroke="rgba(205, 130, 82, 0.28)" strokeWidth="1.5" strokeLinecap="round" />
-            <path d="M45 38.2 Q48.5 36.8 52 38.2" fill="none" stroke="#4a2310" strokeWidth="1.5" strokeLinecap="round" />
-            <path d="M58 38.2 Q61.5 36.8 65 38.2" fill="none" stroke="#4a2310" strokeWidth="1.5" strokeLinecap="round" />
-            <circle cx="48.5" cy="42" r="2.25" fill="#1b140d" />
-            <circle cx="61.5" cy="42" r="2.25" fill="#1b140d" />
-            <circle cx="47.8" cy="41.2" r="0.75" fill="#ffffff" opacity="0.9" />
-            <circle cx="60.8" cy="41.2" r="0.75" fill="#ffffff" opacity="0.9" />
-            <path d="M49 50 Q55 54 61 50" fill="none" stroke="#f5e1cf" strokeWidth="1.5" strokeLinecap="round" opacity="0.75" />
-            <path d="M29 34 Q55 24 81 34 Q83 37 78 39 Q55 31 32 39 Q27 37 29 34 Z" fill={hatFill} stroke="#1b140d" strokeWidth="2.1" strokeLinejoin="round" />
-            <path d="M37 32 C37 16 73 16 73 32 Z" fill={hatFill} stroke="#1b140d" strokeWidth="2.1" strokeLinejoin="round" />
-            <path d="M43 22 Q55 18 66 22" fill="none" stroke="rgba(255, 236, 200, 0.2)" strokeWidth="1.8" strokeLinecap="round" />
-            <path d="M38 29 Q55 24 72 29" fill="none" stroke={pal.trim} strokeWidth="3.4" strokeLinecap="round" />
-            {isLeader && (
-                <path d="M70 25 Q82 14 78 5 Q70 12 68 23 Z" fill={goldFill} stroke="#3b2416" strokeWidth="1.6" strokeLinejoin="round" />
-            )}
-        </>
+        <g>
+            {/* Ground contact shadow */}
+            <ellipse cx="55" cy="149.5" rx="37" ry="8.8" fill="rgba(4, 12, 20, 0.44)" />
+
+            {/* Lower flared plinth rim */}
+            <path
+                d="M 19 141.5 C 19 149.5 91 149.5 91 141.5 L 87 135 C 87 142 23 142 23 135 Z"
+                fill={bodyFill}
+                stroke={strokeCol}
+                strokeWidth="1.9"
+                strokeLinejoin="round"
+            />
+            {/* Mid plinth cylinder */}
+            <path
+                d="M 24 135.5 C 24 142.4 86 142.4 86 135.5 L 84 128 C 84 134 26 134 26 128 Z"
+                fill={bodyFill}
+                stroke={strokeCol}
+                strokeWidth="1.8"
+                strokeLinejoin="round"
+            />
+            {/* Top flat disc where figurine stands */}
+            <ellipse cx="55" cy="128" rx="29" ry="7.4" fill={isBot ? tier.plinthTop : `url(#${uid}-plinth-top)`} stroke={strokeCol} strokeWidth="1.6" />
+
+            {/* Seat-color enamel collar ring */}
+            <ellipse cx="55" cy="133.5" rx="30" ry="6.7" fill="none" stroke={`url(#${uid}-seat)`} strokeWidth="3.1" opacity="0.96" />
+
+            {/* Brass bottom bevel highlight */}
+            <path
+                d="M 21 142.8 C 30 148.6 80 148.6 89 142.8"
+                fill="none"
+                stroke={rimFill}
+                strokeWidth="2.0"
+                strokeLinecap="round"
+            />
+            <path
+                d="M 28 128.4 C 37 132.4 73 132.4 82 128.4"
+                fill="none"
+                stroke="rgba(255,252,235,0.28)"
+                strokeWidth="1.2"
+                strokeLinecap="round"
+            />
+
+            {/* Front beveled brass nameplate plaque with seat-color enamel gem */}
+            <g>
+                <rect x="44" y="137.2" width="22" height="7.6" rx="3.4" fill="#17120e" stroke={rimFill} strokeWidth="1.4" />
+                {isBot ? (
+                    (tier.pips === 1 ? [0] : tier.pips === 2 ? [-4.5, 4.5] : [-6.2, 0, 6.2]).map((dx, i) => (
+                        <circle key={i} cx={55 + dx} cy="141" r="2.0" fill={tier.visor} stroke="#0b1120" strokeWidth="0.6" />
+                    ))
+                ) : (
+                    <>
+                        <circle cx="55" cy="141" r="2.45" fill={seatPal.gem} stroke="#231407" strokeWidth="0.7" />
+                        <circle cx="54.2" cy="140.2" r="0.75" fill="#ffffff" opacity="0.82" />
+                    </>
+                )}
+            </g>
+        </g>
     );
 }
 
-function renderBotArt(uid, tierColor, portraitMode = false) {
-    const steelFill = `url(#${uid}-steel)`;
-    const steelDarkFill = `url(#${uid}-steel-dark)`;
-    const goldFill = `url(#${uid}-gold)`;
-    const ledFill = `url(#${uid}-led)`;
+function renderLeaderCrown(uid, mat, seatPal) {
+    return (
+        <g>
+            <path
+                d="M 41 18.2 L 43.8 8.4 L 50 13.5 L 55 5.4 L 60 13.5 L 66.2 8.4 L 69 18.2 Q 55 21.4 41 18.2 Z"
+                fill={`url(#${uid}-metal)`}
+                stroke={mat.stroke}
+                strokeWidth="1.5"
+                strokeLinejoin="round"
+            />
+            <circle cx="43.8" cy="7.9" r="1.65" fill="#fff7cc" stroke={mat.stroke} strokeWidth="0.8" />
+            <circle cx="55" cy="4.9" r="2.0" fill="#fff7cc" stroke={mat.stroke} strokeWidth="0.8" />
+            <circle cx="66.2" cy="7.9" r="1.65" fill="#fff7cc" stroke={mat.stroke} strokeWidth="0.8" />
+            <circle cx="55" cy="14.5" r="1.8" fill={seatPal.gem} stroke={mat.stroke} strokeWidth="0.7" />
+        </g>
+    );
+}
+
+function renderHeadBackHair(base, uid, mat, hat) {
+    if (base === 'navigator') {
+        return (
+            <g>
+                <path
+                    d="M 33 42 C 27 59 26 78 32 95 L 78 95 C 84 78 83 59 77 42 Z"
+                    fill={`url(#${uid}-hair)`}
+                    stroke={mat.stroke}
+                    strokeWidth="2.0"
+                    strokeLinejoin="round"
+                />
+                {hat === 'none' && (
+                    <path d="M 34 48 C 31 62 32 76 35 86" fill="none" stroke={mat.rim} strokeWidth="1.5" strokeLinecap="round" opacity="0.5" />
+                )}
+            </g>
+        );
+    }
+    if (base === 'artisan') {
+        return (
+            <g>
+                <path
+                    d="M 36 41 C 32 54 31 69 34 83 L 76 83 C 79 69 78 54 74 41 Z"
+                    fill={`url(#${uid}-hair)`}
+                    stroke={mat.stroke}
+                    strokeWidth="2.0"
+                    strokeLinejoin="round"
+                />
+                {/* Sculpted side braid with brass clasp */}
+                <path
+                    d="M 71 53 Q 82 67 77 91 Q 73 95 70 90 Q 73 72 67 57 Z"
+                    fill={`url(#${uid}-hair)`}
+                    stroke={mat.stroke}
+                    strokeWidth="1.8"
+                    strokeLinejoin="round"
+                />
+                <ellipse cx="73.8" cy="89" rx="3.2" ry="2.2" fill={`url(#${uid}-metal)`} stroke={mat.stroke} strokeWidth="1.1" />
+            </g>
+        );
+    }
+    return null;
+}
+
+function renderFace(base, uid, mat) {
+    const isFemale = base === 'navigator' || base === 'artisan';
+    return (
+        <g>
+            {/* Sculpted ears */}
+            <ellipse cx="37.5" cy="48.5" rx="3.0" ry="4.1" fill={mat.skinShadow} stroke={mat.stroke} strokeWidth="1.6" />
+            <ellipse cx="72.5" cy="48.5" rx="3.0" ry="4.1" fill={mat.skinShadow} stroke={mat.stroke} strokeWidth="1.6" />
+
+            {/* Neck shadow */}
+            <rect x="48.5" y="61" width="13" height="8" rx="3.5" fill={mat.skinShadow} stroke={mat.stroke} strokeWidth="1.6" />
+
+            {/* Sculpted rounded miniature head */}
+            <ellipse cx="55" cy="47.5" rx={isFemale ? 17.2 : 17.8} ry={isFemale ? 17.0 : 17.6} fill={`url(#${uid}-skin)`} stroke={mat.stroke} strokeWidth="2.2" />
+
+            {/* Studio rim highlight on left cheek/temple */}
+            <path
+                d="M 41.2 40 C 39.2 45 39.4 51 42.2 56"
+                fill="none"
+                stroke={mat.rim}
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                opacity="0.7"
+            />
+
+            {/* Soft cheek warmth */}
+            <ellipse cx="44.8" cy="52" rx="3.1" ry="1.7" fill={mat.blush} />
+            <ellipse cx="65.2" cy="52" rx="3.1" ry="1.7" fill={mat.blush} />
+
+            {/* Archetype hair fringe */}
+            {base === 'captain' && (
+                <path d="M 38 44 C 38 30 72 30 72 44 C 66 38 44 38 38 44 Z" fill={`url(#${uid}-hair)`} stroke={mat.stroke} strokeWidth="1.4" />
+            )}
+            {base === 'merchant' && (
+                <path d="M 38 44 C 39 30 71 30 72 44 C 67 38.5 43 38.5 38 44 Z" fill={`url(#${uid}-hair)`} stroke={mat.stroke} strokeWidth="1.4" />
+            )}
+            {base === 'navigator' && (
+                <path d="M 37.5 45 C 37.5 27.5 72.5 27.5 72.5 45 C 66.5 35.5 48.5 33.5 37.5 45 Z" fill={`url(#${uid}-hair)`} stroke={mat.stroke} strokeWidth="1.4" />
+            )}
+            {base === 'artisan' && (
+                <path d="M 37.5 45 C 37.5 27 72.5 27 72.5 45 C 67.5 35.5 58 34 55 38.5 C 52 34 42.5 35.5 37.5 45 Z" fill={`url(#${uid}-hair)`} stroke={mat.stroke} strokeWidth="1.4" />
+            )}
+
+            {/* Facial hair for male figurines */}
+            {base === 'captain' && (
+                <path
+                    d="M 40.2 50 C 39.8 64.5 70.2 64.5 69.8 50 C 65 55.5 45 55.5 40.2 50 Z"
+                    fill={`url(#${uid}-hair)`}
+                    stroke={mat.stroke}
+                    strokeWidth="1.5"
+                    strokeLinejoin="round"
+                />
+            )}
+            {base === 'merchant' && (
+                <path
+                    d="M 47.5 58.2 Q 55 66.5 62.5 58.2 Q 58.8 60.8 55 60.8 Q 51.2 60.8 47.5 58.2 Z"
+                    fill={`url(#${uid}-hair)`}
+                    stroke={mat.stroke}
+                    strokeWidth="1.4"
+                    strokeLinejoin="round"
+                />
+            )}
+
+            {/* Sculpted nose bridge */}
+            <path d="M 55 47.5 Q 56.6 50.6 54.4 51.5" fill="none" stroke={mat.skinShadow} strokeWidth="1.5" strokeLinecap="round" />
+
+            {/* Eyebrows */}
+            <path d="M 44.8 43.2 Q 48.2 41.6 51.5 43.2" fill="none" stroke={mat.hair} strokeWidth={isFemale ? 1.5 : 1.9} strokeLinecap="round" />
+            <path d="M 58.5 43.2 Q 61.8 41.6 65.2 43.2" fill="none" stroke={mat.hair} strokeWidth={isFemale ? 1.5 : 1.9} strokeLinecap="round" />
+
+            {/* Painted eyes with crisp specular catchlight */}
+            <circle cx="48.5" cy="47.2" r="2.3" fill={mat.eye} />
+            <circle cx="61.5" cy="47.2" r="2.3" fill={mat.eye} />
+            <circle cx="47.8" cy="46.4" r="0.8" fill={mat.eyeHighlight} opacity="0.92" />
+            <circle cx="60.8" cy="46.4" r="0.8" fill={mat.eyeHighlight} opacity="0.92" />
+
+            {/* Smile */}
+            <path
+                d="M 49.4 55.2 Q 55 59.0 60.6 55.2"
+                fill="none"
+                stroke={base === 'captain' ? (mat.isCarved ? mat.metalLight : '#f5dfd0') : mat.mouth}
+                strokeWidth="1.65"
+                strokeLinecap="round"
+                opacity={base === 'captain' ? 0.85 : 1}
+            />
+        </g>
+    );
+}
+
+function renderHat(base, hatOpt, uid, mat, seatPal) {
+    const resolvedHat = hatOpt === 'default'
+        ? (base === 'captain' ? 'tricorn' : base === 'merchant' ? 'beret' : base === 'navigator' ? 'circlet' : 'band')
+        : hatOpt;
+
+    if (resolvedHat === 'none') return null;
+
+    if (resolvedHat === 'tricorn') {
+        return (
+            <g>
+                <path
+                    d="M 27.5 39.5 Q 55 28.5 82.5 39.5 Q 84.5 42.6 79 44.2 Q 55 35.8 31 44.2 Q 25.5 42.6 27.5 39.5 Z"
+                    fill={`url(#${uid}-hat)`}
+                    stroke={mat.stroke}
+                    strokeWidth="2.1"
+                    strokeLinejoin="round"
+                />
+                <path
+                    d="M 36.5 37.5 C 36.5 21 73.5 21 73.5 37.5 Z"
+                    fill={`url(#${uid}-hat)`}
+                    stroke={mat.stroke}
+                    strokeWidth="2.1"
+                    strokeLinejoin="round"
+                />
+                <path d="M 37.8 34.4 Q 55 28.8 72.2 34.4" fill="none" stroke={`url(#${uid}-metal)`} strokeWidth="3.2" strokeLinecap="round" />
+                <path d="M 43 27 Q 55 22.8 66 27" fill="none" stroke={mat.rim} strokeWidth="1.7" strokeLinecap="round" opacity="0.6" />
+                <circle cx="55" cy="31.8" r="2.2" fill={seatPal.gem} stroke={mat.stroke} strokeWidth="0.9" />
+            </g>
+        );
+    }
+
+    if (resolvedHat === 'beret') {
+        return (
+            <g>
+                <path
+                    d="M 32.5 36.2 C 32.5 21.5 72.5 17 79 31.5 C 81.2 36.5 74.5 40.5 66 39.2 C 53 36.5 41 38.6 32.5 36.2 Z"
+                    fill={`url(#${uid}-coat)`}
+                    stroke={mat.stroke}
+                    strokeWidth="2.1"
+                    strokeLinejoin="round"
+                />
+                <path d="M 39.5 30 Q 54 22.5 69 27.5" fill="none" stroke={mat.rim} strokeWidth="1.9" strokeLinecap="round" opacity="0.6" />
+                <path d="M 73 27.5 Q 87.5 16.5 85.2 9.2 Q 77.2 16 70.6 25.5 Z" fill={mat.trim} stroke={mat.stroke} strokeWidth="1.6" strokeLinejoin="round" />
+                <circle cx="71.5" cy="27.2" r="3.0" fill={`url(#${uid}-metal)`} stroke={mat.stroke} strokeWidth="1.1" />
+            </g>
+        );
+    }
+
+    if (resolvedHat === 'crown') {
+        return (
+            <g>
+                <path
+                    d="M 37.5 37.8 L 39.5 23.8 L 48 30.8 L 55 19.6 L 62 30.8 L 70.5 23.8 L 72.5 37.8 Q 55 41.2 37.5 37.8 Z"
+                    fill={`url(#${uid}-metal)`}
+                    stroke={mat.stroke}
+                    strokeWidth="1.9"
+                    strokeLinejoin="round"
+                />
+                <path d="M 41 36 Q 55 38.5 69 36" fill="none" stroke={mat.metalDark} strokeWidth="1.1" />
+                <circle cx="39.5" cy="23" r="1.9" fill="#fff7cc" stroke={mat.stroke} strokeWidth="0.9" />
+                <circle cx="55" cy="18.8" r="2.4" fill="#fff7cc" stroke={mat.stroke} strokeWidth="0.9" />
+                <circle cx="70.5" cy="23" r="1.9" fill="#fff7cc" stroke={mat.stroke} strokeWidth="0.9" />
+                <circle cx="55" cy="33.5" r="2.4" fill={seatPal.gem} stroke={mat.stroke} strokeWidth="0.85" />
+            </g>
+        );
+    }
+
+    if (resolvedHat === 'hood') {
+        return (
+            <g>
+                <path
+                    d="M 30 58 C 28 34 40 22 55 22 C 70 22 82 34 80 58 L 73 56 C 74 42 66 32.5 55 32.5 C 44 32.5 36 42 37 56 Z"
+                    fill={`url(#${uid}-coat-side)`}
+                    stroke={mat.stroke}
+                    strokeWidth="2.1"
+                    strokeLinejoin="round"
+                />
+                <path
+                    d="M 34 49 C 35 34 44 26 55 26 C 66 26 75 34 76 49"
+                    fill="none"
+                    stroke={mat.trim}
+                    strokeWidth="2.1"
+                    strokeLinecap="round"
+                    opacity="0.86"
+                />
+                <path
+                    d="M 33.5 39 C 36 30.5 44.5 24.8 54 24.2"
+                    fill="none"
+                    stroke={mat.rim}
+                    strokeWidth="1.7"
+                    strokeLinecap="round"
+                    opacity="0.58"
+                />
+            </g>
+        );
+    }
+
+    if (resolvedHat === 'circlet') {
+        return (
+            <g>
+                <path d="M 38.5 38.5 Q 55 31.2 71.5 38.5" fill="none" stroke={`url(#${uid}-metal)`} strokeWidth="2.8" strokeLinecap="round" />
+                <polygon points="55,27.8 58.6,33.5 55,37.2 51.4,33.5" fill={seatPal.gem} stroke={mat.stroke} strokeWidth="1.05" />
+                <circle cx="54.2" cy="31.8" r="0.8" fill="#ffffff" opacity="0.85" />
+            </g>
+        );
+    }
+
+    // Artisan jewel band
+    return (
+        <g>
+            <path d="M 38.2 39.2 Q 55 33.0 71.8 39.2" fill="none" stroke={`url(#${uid}-metal)`} strokeWidth="3.2" strokeLinecap="round" />
+            <circle cx="55" cy="34.8" r="3.2" fill={`url(#${uid}-metal)`} stroke={mat.stroke} strokeWidth="1.15" />
+            <circle cx="55" cy="34.8" r="1.7" fill={seatPal.gem} />
+        </g>
+    );
+}
+
+function renderBody(base, uid, mat, seatPal, portraitMode) {
+    if (base === 'merchant') {
+        return (
+            <g>
+                {!portraitMode && (
+                    <>
+                        <rect x="39" y="108" width="12.5" height="19" rx="4" fill={mat.pants} stroke={mat.stroke} strokeWidth="2.0" />
+                        <rect x="58.5" y="108" width="12.5" height="19" rx="4" fill={mat.pants} stroke={mat.stroke} strokeWidth="2.0" />
+                        <path d="M 34.5 123 Q 34.5 119 42 119 H 51.5 V 128.5 H 34.5 Z" fill={mat.boots} stroke={mat.stroke} strokeWidth="1.9" strokeLinejoin="round" />
+                        <path d="M 58.5 119 H 68 Q 75.5 119 75.5 123 V 128.5 H 58.5 Z" fill={mat.boots} stroke={mat.stroke} strokeWidth="1.9" strokeLinejoin="round" />
+                    </>
+                )}
+                {/* Billowing sleeves */}
+                <path d="M 30 68 C 19 74 17 92 22 106 L 32 104 C 31 92 32 82 36 77 Z" fill={`url(#${uid}-sleeve)`} stroke={mat.stroke} strokeWidth="2.0" strokeLinejoin="round" />
+                <path d="M 80 68 C 91 74 93 92 88 106 L 78 104 C 79 92 78 82 74 77 Z" fill={`url(#${uid}-sleeve)`} stroke={mat.stroke} strokeWidth="2.0" strokeLinejoin="round" />
+                {!portraitMode && (
+                    <>
+                        <circle cx="26" cy="107" r="4.8" fill={`url(#${uid}-skin)`} stroke={mat.stroke} strokeWidth="1.7" />
+                        <circle cx="84" cy="107" r="4.8" fill={`url(#${uid}-skin)`} stroke={mat.stroke} strokeWidth="1.7" />
+                    </>
+                )}
+                {/* Renaissance guild doublet */}
+                <path d="M 33.5 66 L 76.5 66 L 79.5 112 C 63 116 47 116 30.5 112 Z" fill={`url(#${uid}-coat-side)`} stroke={mat.stroke} strokeWidth="2.2" strokeLinejoin="round" />
+                <path d="M 35.5 66 L 74.5 66 L 73.5 98 L 36.5 98 Z" fill={`url(#${uid}-coat)`} stroke={mat.stroke} strokeWidth="1.9" strokeLinejoin="round" />
+                {/* Fur / cream mantle collar */}
+                <path d="M 32 66 Q 55 77 78 66 L 76 61.5 Q 55 69.5 34 61.5 Z" fill={mat.trim} stroke={mat.stroke} strokeWidth="1.7" strokeLinejoin="round" />
+                {/* Chain of office */}
+                <path d="M 41 68.5 Q 55 86 69 68.5" fill="none" stroke={`url(#${uid}-metal)`} strokeWidth="2.8" strokeLinecap="round" />
+                <circle cx="55" cy="83.5" r="4.4" fill={`url(#${uid}-metal)`} stroke={mat.stroke} strokeWidth="1.4" />
+                <circle cx="55" cy="83.5" r="1.9" fill={seatPal.gem} />
+                {/* Rim gleam */}
+                <path d="M 38.5 70 L 38.5 96" stroke={mat.rim} strokeWidth="2.0" strokeLinecap="round" opacity="0.55" />
+                {!portraitMode && (
+                    <>
+                        <rect x="31.5" y="94.5" width="47" height="7" rx="2" fill={mat.leather} stroke={mat.stroke} strokeWidth="1.7" />
+                        <rect x="49.5" y="93.5" width="11" height="9" rx="2" fill={`url(#${uid}-metal)`} stroke={mat.stroke} strokeWidth="1.4" />
+                    </>
+                )}
+            </g>
+        );
+    }
+
+    if (base === 'navigator') {
+        return (
+            <g>
+                {/* Flowing sleeves */}
+                <path d="M 33 70 C 24 77 23 93 26.5 105 L 34.5 104 C 33.5 92 34.5 83 38 78 Z" fill={`url(#${uid}-sleeve)`} stroke={mat.stroke} strokeWidth="1.9" strokeLinejoin="round" />
+                <path d="M 77 70 C 86 77 87 93 83.5 105 L 75.5 104 C 76.5 92 75.5 83 72 78 Z" fill={`url(#${uid}-sleeve)`} stroke={mat.stroke} strokeWidth="1.9" strokeLinejoin="round" />
+                {!portraitMode && (
+                    <>
+                        <circle cx="29.5" cy="105.5" r="4.5" fill={`url(#${uid}-skin)`} stroke={mat.stroke} strokeWidth="1.6" />
+                        <circle cx="80.5" cy="105.5" r="4.5" fill={`url(#${uid}-skin)`} stroke={mat.stroke} strokeWidth="1.6" />
+                    </>
+                )}
+                {/* Sculpted flowing dress/cloak */}
+                <path d="M 37 66 L 73 66 L 71 89 L 83 127 Q 55 132 27 127 L 39 89 Z" fill={`url(#${uid}-coat)`} stroke={mat.stroke} strokeWidth="2.1" strokeLinejoin="round" />
+                <path d="M 42 68 L 49 68 L 42 124 L 33 123 Z" fill={mat.rim} opacity="0.28" />
+                {/* High sash & compass clasp */}
+                <path d="M 40.5 66.5 Q 55 78 69.5 66.5" fill="none" stroke={mat.trim} strokeWidth="2.8" strokeLinecap="round" />
+                <circle cx="55" cy="75.5" r="3.6" fill={`url(#${uid}-metal)`} stroke={mat.stroke} strokeWidth="1.3" />
+                <circle cx="55" cy="75.5" r="1.4" fill={seatPal.gem} />
+                {!portraitMode && (
+                    <>
+                        <rect x="37" y="85" width="36" height="6.2" rx="2" fill={mat.trim} stroke={mat.stroke} strokeWidth="1.5" />
+                        <circle cx="55" cy="88.1" r="3.9" fill={`url(#${uid}-metal)`} stroke={mat.stroke} strokeWidth="1.4" />
+                        <path d="M 30 120.5 Q 55 124.5 80 120.5" fill="none" stroke={mat.trim} strokeWidth="3.2" strokeLinecap="round" />
+                    </>
+                )}
+            </g>
+        );
+    }
+
+    if (base === 'artisan') {
+        return (
+            <g>
+                {/* Sleeves */}
+                <path d="M 32 70 C 23 77 22 93 25.5 105 L 34.5 104 C 33 92 34 83 37 78 Z" fill={`url(#${uid}-coat-side)`} stroke={mat.stroke} strokeWidth="1.9" strokeLinejoin="round" />
+                <path d="M 78 70 C 87 77 88 93 84.5 105 L 75.5 104 C 77 92 76 83 73 78 Z" fill={`url(#${uid}-coat-side)`} stroke={mat.stroke} strokeWidth="1.9" strokeLinejoin="round" />
+                {!portraitMode && (
+                    <>
+                        <circle cx="29.5" cy="105.5" r="4.5" fill={`url(#${uid}-skin)`} stroke={mat.stroke} strokeWidth="1.6" />
+                        <circle cx="80.5" cy="105.5" r="4.5" fill={`url(#${uid}-skin)`} stroke={mat.stroke} strokeWidth="1.6" />
+                    </>
+                )}
+                {/* Sculpted apron dress */}
+                <path d="M 36 66 L 74 66 L 73 91 L 84 127 Q 55 132 26 127 L 37 91 Z" fill={`url(#${uid}-coat)`} stroke={mat.stroke} strokeWidth="2.1" strokeLinejoin="round" />
+                <path d="M 48 66 L 62 66 L 65.5 127 L 44.5 127 Z" fill={mat.trim} stroke={mat.stroke} strokeWidth="1.35" opacity="0.94" />
+                {/* Shoulder capelet */}
+                <path d="M 32 68 Q 55 83 78 68 L 75 61.5 Q 55 70 35 61.5 Z" fill={`url(#${uid}-coat-side)`} stroke={mat.stroke} strokeWidth="1.9" strokeLinejoin="round" />
+                <path d="M 38 66 Q 55 74 72 66" fill="none" stroke={mat.rim} strokeWidth="1.4" strokeLinecap="round" opacity="0.55" />
+                {!portraitMode && (
+                    <>
+                        <rect x="36.5" y="88" width="37" height="6.2" rx="2" fill={mat.leather} stroke={mat.stroke} strokeWidth="1.6" />
+                        <polygon points="55,84.5 60.8,88 60.8,93.8 55,97.2 49.2,93.8 49.2,88" fill={`url(#${uid}-metal)`} stroke={mat.stroke} strokeWidth="1.35" />
+                        <circle cx="55" cy="90.8" r="1.6" fill={seatPal.gem} />
+                    </>
+                )}
+            </g>
+        );
+    }
+
+    // Captain greatcoat
+    return (
+        <g>
+            {!portraitMode && (
+                <>
+                    <rect x="38" y="108" width="13" height="19" rx="4" fill={mat.pants} stroke={mat.stroke} strokeWidth="2.0" />
+                    <rect x="59" y="108" width="13" height="19" rx="4" fill={mat.pants} stroke={mat.stroke} strokeWidth="2.0" />
+                    <path d="M 33.5 123 Q 33.5 119 41.5 119 H 51.5 V 128.5 H 33.5 Z" fill={mat.boots} stroke={mat.stroke} strokeWidth="1.9" strokeLinejoin="round" />
+                    <path d="M 58.5 119 H 68.5 Q 76.5 119 76.5 123 V 128.5 H 58.5 Z" fill={mat.boots} stroke={mat.stroke} strokeWidth="1.9" strokeLinejoin="round" />
+                    <path d="M 32 67 Q 55 61 78 67 L 84 114 Q 55 121 26 114 Z" fill={`url(#${uid}-coat-side)`} stroke={mat.stroke} strokeWidth="2.1" strokeLinejoin="round" />
+                </>
+            )}
+            <path d="M 30 69 C 20 74 18 92 22 106 L 32 104 C 31 92 32 82 36 77 Z" fill={`url(#${uid}-coat)`} stroke={mat.stroke} strokeWidth="2.0" strokeLinejoin="round" />
+            <path d="M 80 69 C 90 74 92 92 88 106 L 78 104 C 79 92 78 82 74 77 Z" fill={`url(#${uid}-coat)`} stroke={mat.stroke} strokeWidth="2.0" strokeLinejoin="round" />
+            {!portraitMode && (
+                <>
+                    <circle cx="26" cy="107" r="4.8" fill={`url(#${uid}-skin)`} stroke={mat.stroke} strokeWidth="1.7" />
+                    <circle cx="84" cy="107" r="4.8" fill={`url(#${uid}-skin)`} stroke={mat.stroke} strokeWidth="1.7" />
+                </>
+            )}
+            <path d="M 33 66 L 77 66 L 80 112 C 63 117 47 117 30 112 Z" fill={`url(#${uid}-coat)`} stroke={mat.stroke} strokeWidth="2.2" strokeLinejoin="round" />
+            <rect x="49.5" y="66" width="11" height="47" fill={mat.trim} opacity="0.94" />
+            <line x1="55" y1="66" x2="55" y2="113" stroke={mat.stroke} strokeWidth="1.4" opacity="0.4" />
+            <path d="M 36.5 68.5 L 34.5 109" stroke={mat.rim} strokeWidth="2.2" strokeLinecap="round" opacity="0.55" />
+            <path d="M 36 62 Q 55 74 74 62 L 72 69.5 Q 55 81 38 69.5 Z" fill={mat.scarf} stroke={mat.stroke} strokeWidth="1.8" strokeLinejoin="round" />
+            {!portraitMode && (
+                <>
+                    <rect x="31" y="94" width="48" height="7.5" rx="2" fill={mat.leather} stroke={mat.stroke} strokeWidth="1.8" />
+                    <rect x="49" y="93" width="12" height="9.5" rx="2" fill={`url(#${uid}-metal)`} stroke={mat.stroke} strokeWidth="1.6" />
+                </>
+            )}
+        </g>
+    );
+}
+
+function renderWoodGrain(uid, mat) {
+    if (!mat.grainOpacity) return null;
+    return (
+        <g opacity={mat.grainOpacity} fill="none" stroke="#3c200d" strokeWidth="1.05" strokeLinecap="round">
+            <path d="M 41 72 Q 44 88 39 108" />
+            <path d="M 62 72 Q 66 88 61 108" />
+            <path d="M 46 39 Q 55 41 64 39" />
+            <path d="M 43 52 Q 55 54 67 52" />
+            <path d="M 32 135 Q 55 139 78 135" />
+        </g>
+    );
+}
+
+function renderProp(base, propOpt, uid, mat, seatPal) {
+    const resolved = propOpt === 'default'
+        ? (base === 'captain' ? 'spyglass' : base === 'merchant' ? 'satchel' : base === 'navigator' ? 'staff' : 'mallet')
+        : propOpt;
+
+    if (resolved === 'none') return null;
+
+    if (resolved === 'spyglass') {
+        return (
+            <g transform="translate(84, 98) rotate(-32)">
+                <rect x="-3.2" y="-14" width="6.4" height="24" rx="2" fill={`url(#${uid}-metal)`} stroke={mat.stroke} strokeWidth="1.5" />
+                <rect x="-4.4" y="-18" width="8.8" height="6" rx="1.5" fill={mat.leather} stroke={mat.stroke} strokeWidth="1.4" />
+                <line x1="-2.2" y1="-10" x2="2.2" y2="-10" stroke={mat.stroke} strokeWidth="1.1" />
+                <line x1="-2.2" y1="2" x2="2.2" y2="2" stroke={mat.stroke} strokeWidth="1.1" />
+            </g>
+        );
+    }
+
+    if (resolved === 'satchel') {
+        return (
+            <g>
+                <line x1="36" y1="68" x2="72" y2="103" stroke={mat.leather} strokeWidth="3.8" strokeLinecap="round" />
+                <rect x="65" y="96" width="15" height="14" rx="3.2" fill={mat.isCarved ? `url(#${uid}-coat-side)` : '#7e4d25'} stroke={mat.stroke} strokeWidth="1.8" />
+                <path d="M 65 101 Q 72.5 105.5 80 101" fill="none" stroke={`url(#${uid}-metal)`} strokeWidth="1.6" />
+                <circle cx="72.5" cy="103.8" r="1.8" fill={`url(#${uid}-metal)`} stroke={mat.stroke} strokeWidth="0.9" />
+            </g>
+        );
+    }
+
+    if (resolved === 'mallet') {
+        return (
+            <g transform="translate(85, 92) rotate(14)">
+                <line x1="0" y1="-16" x2="0" y2="24" stroke="#6c4423" strokeWidth="4.2" strokeLinecap="round" />
+                <line x1="0" y1="-16" x2="0" y2="24" stroke={mat.stroke} strokeWidth="1.2" strokeLinecap="round" opacity="0.5" />
+                <rect x="-10" y="-23" width="20" height="11" rx="2.8" fill={`url(#${uid}-metal)`} stroke={mat.stroke} strokeWidth="1.7" />
+                <rect x="-3" y="-23" width="6" height="11" fill={mat.metalDark} opacity="0.35" />
+            </g>
+        );
+    }
+
+    if (resolved === 'staff') {
+        return (
+            <g>
+                <line x1="21" y1="26" x2="27" y2="132" stroke={mat.leather} strokeWidth="4.8" strokeLinecap="round" />
+                <line x1="20.4" y1="28" x2="25.2" y2="112" stroke={mat.rim} strokeWidth="1.3" strokeLinecap="round" opacity="0.55" />
+                <circle cx="20.4" cy="22" r="5.5" fill={`url(#${uid}-metal)`} stroke={mat.stroke} strokeWidth="1.6" />
+                <circle cx="20.4" cy="22" r="3.1" fill={seatPal.gem} />
+                <circle cx="19.1" cy="20.6" r="1.0" fill="#ffffff" opacity="0.88" />
+            </g>
+        );
+    }
+
+    if (resolved === 'lantern') {
+        return (
+            <g>
+                <line x1="23" y1="104" x2="23" y2="85" stroke={mat.metal} strokeWidth="1.8" strokeLinecap="round" />
+                <circle cx="21" cy="96" r="15" fill={`url(#${uid}-lantern-glow)`} />
+                <path d="M 15.5 89 H 26.5 L 25 84 H 17 Z" fill={`url(#${uid}-metal)`} stroke={mat.stroke} strokeWidth="1.4" strokeLinejoin="round" />
+                <rect x="16" y="89" width="10" height="13" rx="2.2" fill="#fff3b0" stroke={mat.stroke} strokeWidth="1.5" />
+                <line x1="21" y1="89" x2="21" y2="102" stroke={mat.stroke} strokeWidth="1.0" opacity="0.45" />
+                <rect x="14.5" y="102" width="13" height="3.2" rx="1.2" fill={`url(#${uid}-metal)`} stroke={mat.stroke} strokeWidth="1.3" />
+            </g>
+        );
+    }
+
+    if (resolved === 'banner') {
+        return (
+            <g>
+                <line x1="88" y1="16" x2="85" y2="132" stroke={`url(#${uid}-metal)`} strokeWidth="3.8" strokeLinecap="round" />
+                <circle cx="88" cy="14" r="3.2" fill={`url(#${uid}-metal)`} stroke={mat.stroke} strokeWidth="1.2" />
+                <path
+                    d="M 87.5 18 L 106 23 L 101 30 L 106 37 L 87 38 Z"
+                    fill={`url(#${uid}-coat)`}
+                    stroke={mat.stroke}
+                    strokeWidth="1.7"
+                    strokeLinejoin="round"
+                />
+                <polygon points="94.5,24 97.8,26 97.8,29.8 94.5,31.8 91.2,29.8 91.2,26" fill={`url(#${uid}-metal)`} stroke={mat.stroke} strokeWidth="0.9" />
+            </g>
+        );
+    }
+
+    // Heraldic kite shield with gold hex emblem
+    return (
+        <g transform="translate(8, 1)">
+            <path
+                d="M 67 84 H 88 V 99 C 88 109 82 115 77.5 118 C 73 115 67 109 67 99 Z"
+                fill={`url(#${uid}-coat)`}
+                stroke={`url(#${uid}-metal)`}
+                strokeWidth="2.8"
+                strokeLinejoin="round"
+            />
+            <path
+                d="M 67 84 H 88 V 99 C 88 109 82 115 77.5 118 C 73 115 67 109 67 99 Z"
+                fill="none"
+                stroke={mat.stroke}
+                strokeWidth="1.2"
+                strokeLinejoin="round"
+            />
+            <polygon points="77.5,93 83,96.2 83,102.6 77.5,105.8 72,102.6 72,96.2" fill={`url(#${uid}-metal)`} stroke={mat.stroke} strokeWidth="1.0" />
+        </g>
+    );
+}
+
+function renderBotFigurine(uid, tier, portraitMode) {
+    const gemOffsets = tier.pips === 1 ? [0] : tier.pips === 2 ? [-6.5, 6.5] : [-10.5, 0, 10.5];
 
     return (
-        <>
+        <g>
             {!portraitMode && (
                 <>
-                    <rect x="38" y="114" width="13" height="28" rx="4" fill={steelDarkFill} stroke="#0f172a" strokeWidth="2.2" />
-                    <rect x="59" y="114" width="13" height="28" rx="4" fill={steelDarkFill} stroke="#0f172a" strokeWidth="2.2" />
-                    <rect x="35" y="136" width="18" height="10" rx="4" fill="#1e293b" stroke="#0f172a" strokeWidth="2" />
-                    <rect x="57" y="136" width="18" height="10" rx="4" fill="#1e293b" stroke="#0f172a" strokeWidth="2" />
-                    <rect x="17" y="72" width="13" height="36" rx="6" fill={steelFill} stroke="#0f172a" strokeWidth="2.2" />
-                    <rect x="80" y="72" width="13" height="36" rx="6" fill={steelFill} stroke="#0f172a" strokeWidth="2.2" />
+                    {/* Articulated legs */}
+                    <rect x="39" y="109" width="12.5" height="19" rx="4" fill={`url(#${uid}-bot-armor)`} stroke="#0b1120" strokeWidth="2.1" />
+                    <rect x="58.5" y="109" width="12.5" height="19" rx="4" fill={`url(#${uid}-bot-armor)`} stroke="#0b1120" strokeWidth="2.1" />
+                    <rect x="35.5" y="121" width="17.5" height="8" rx="3.5" fill={tier.armorDark} stroke="#0b1120" strokeWidth="1.9" />
+                    <rect x="57" y="121" width="17.5" height="8" rx="3.5" fill={tier.armorDark} stroke="#0b1120" strokeWidth="1.9" />
+
+                    {/* Clockwork arms */}
+                    <rect x="17" y="72" width="13.5" height="32" rx="6.2" fill={`url(#${uid}-bot-armor)`} stroke="#0b1120" strokeWidth="2.1" />
+                    <rect x="79.5" y="72" width="13.5" height="32" rx="6.2" fill={`url(#${uid}-bot-armor)`} stroke="#0b1120" strokeWidth="2.1" />
+                    <circle cx="23.7" cy="107" r="4.8" fill={`url(#${uid}-bot-trim)`} stroke="#0b1120" strokeWidth="1.7" />
+                    <circle cx="86.3" cy="107" r="4.8" fill={`url(#${uid}-bot-trim)`} stroke="#0b1120" strokeWidth="1.7" />
                 </>
             )}
-            <rect x="29" y="64" width="52" height="54" rx="11" fill={steelFill} stroke="#0f172a" strokeWidth="2.4" />
-            <rect x="34" y="69" width="42" height="44" rx="7" fill={steelDarkFill} stroke={goldFill} strokeWidth="1.5" />
-            {!portraitMode && (
-                <>
-                    <polygon points="55,78 67,85 67,99 55,106 43,99 43,85" fill="#0f172a" stroke={goldFill} strokeWidth="1.8" />
-                    <circle cx="55" cy="92" r="5.5" fill={ledFill} />
-                </>
+
+            {/* Tier pauldrons for Intermediate & Expert */}
+            {tier.pips >= 2 && (
+                <g>
+                    <path d="M 21 75 Q 24 61 36 66 L 34 80 Z" fill={`url(#${uid}-bot-trim)`} stroke="#0b1120" strokeWidth="1.8" strokeLinejoin="round" />
+                    <path d="M 89 75 Q 86 61 74 66 L 76 80 Z" fill={`url(#${uid}-bot-trim)`} stroke="#0b1120" strokeWidth="1.8" strokeLinejoin="round" />
+                </g>
             )}
-            <rect x="47" y="54" width="16" height="12" rx="3" fill={steelFill} stroke="#0f172a" strokeWidth="2" />
-            <line x1="55" y1="12" x2="55" y2="23" stroke={goldFill} strokeWidth="3" strokeLinecap="round" />
-            <circle cx="55" cy="10" r="4.5" fill={ledFill} stroke="#0f172a" strokeWidth="1.6" />
-            <rect x="32" y="23" width="46" height="34" rx="10" fill={steelFill} stroke="#0f172a" strokeWidth="2.4" />
-            <path d="M38 26 H72" stroke="rgba(255, 255, 255, 0.34)" strokeWidth="2" strokeLinecap="round" />
-            <rect x="38" y="32" width="34" height="14" rx="5" fill="#0f172a" stroke={goldFill} strokeWidth="1.5" />
-            <circle cx="47" cy="39" r="3.5" fill={ledFill} />
-            <circle cx="63" cy="39" r="3.5" fill={ledFill} />
-            <rect x="27" y="35" width="6" height="10" rx="2" fill={goldFill} stroke="#0f172a" strokeWidth="1.6" />
-            <rect x="77" y="35" width="6" height="10" rx="2" fill={goldFill} stroke="#0f172a" strokeWidth="1.6" />
-        </>
+
+            {/* Sculpted brass-rimmed automaton torso */}
+            <rect x="30" y="65" width="50" height="48" rx="11" fill={`url(#${uid}-bot-armor)`} stroke="#0b1120" strokeWidth="2.3" />
+            <rect x="35.5" y="70.5" width="39" height="37" rx="7" fill={tier.armorDark} stroke={`url(#${uid}-bot-trim)`} strokeWidth="1.7" />
+
+            {/* Hexagonal core & glowing tier gems */}
+            <polygon points="55,76.5 67.5,83.8 67.5,95.2 55,102.5 42.5,95.2 42.5,83.8" fill="#0f172a" stroke={`url(#${uid}-bot-trim)`} strokeWidth="1.5" />
+            {gemOffsets.map((dx, i) => (
+                <g key={i}>
+                    <circle cx={55 + dx} cy="89.5" r="4.4" fill={tier.visorGlow} opacity="0.25" />
+                    <circle cx={55 + dx} cy="89.5" r="3.1" fill={`url(#${uid}-bot-visor)`} stroke="#0b1120" strokeWidth="0.9" />
+                </g>
+            ))}
+
+            {/* Neck ring */}
+            <rect x="46.5" y="55" width="17" height="12" rx="3" fill={`url(#${uid}-bot-trim)`} stroke="#0b1120" strokeWidth="1.9" />
+
+            {/* Head finial crest by tier */}
+            {tier.key === 'hard' ? (
+                <g>
+                    <path d="M 40 27 L 43 14 L 50 21 L 55 10 L 60 21 L 67 14 L 70 27 Z" fill={`url(#${uid}-bot-trim)`} stroke="#0b1120" strokeWidth="1.8" strokeLinejoin="round" />
+                    <circle cx="55" cy="9.5" r="3.2" fill={`url(#${uid}-bot-visor)`} stroke="#0b1120" strokeWidth="1.2" />
+                </g>
+            ) : tier.key === 'medium' ? (
+                <g>
+                    <line x1="55" y1="15" x2="55" y2="26" stroke={`url(#${uid}-bot-trim)`} strokeWidth="3.2" strokeLinecap="round" />
+                    <circle cx="55" cy="13.5" r="4.2" fill={`url(#${uid}-bot-visor)`} stroke="#0b1120" strokeWidth="1.5" />
+                </g>
+            ) : (
+                <g>
+                    <path d="M 45 26 C 45 18 65 18 65 26 Z" fill={`url(#${uid}-bot-trim)`} stroke="#0b1120" strokeWidth="1.8" />
+                </g>
+            )}
+
+            {/* Automaton head & glowing lens visor */}
+            <rect x="33" y="26" width="44" height="32" rx="10" fill={`url(#${uid}-bot-armor)`} stroke="#0b1120" strokeWidth="2.3" />
+            <path d="M 39 29 H 71" stroke="rgba(255,255,255,0.34)" strokeWidth="2.0" strokeLinecap="round" />
+            <rect x="38.5" y="34.5" width="33" height="14" rx="5.2" fill="#0b1120" stroke={`url(#${uid}-bot-trim)`} strokeWidth="1.5" />
+            <circle cx="47.2" cy="41.5" r="3.4" fill={`url(#${uid}-bot-visor)`} />
+            <circle cx="62.8" cy="41.5" r="3.4" fill={`url(#${uid}-bot-visor)`} />
+            {/* Ear gear bolts */}
+            <rect x="27.5" y="37" width="6" height="10" rx="2" fill={`url(#${uid}-bot-trim)`} stroke="#0b1120" strokeWidth="1.6" />
+            <rect x="76.5" y="37" width="6" height="10" rx="2" fill={`url(#${uid}-bot-trim)`} stroke="#0b1120" strokeWidth="1.6" />
+        </g>
     );
 }
 
@@ -501,18 +1088,10 @@ export function SettlerPortrait({
 }) {
     const rawId = useId();
     const uid = `sp-${rawId.replace(/[^a-zA-Z0-9_-]/g, '')}`;
-    const { pal, safeIndex } = resolvePalette(seatIndex);
-    const resolvedId = resolveCharacterId(avatarId, safeIndex);
+    const { seatPal, safeIndex } = resolveSeatPalette(seatIndex);
+    const spec = parseAvatarSpec(avatarId, safeIndex);
+    const mat = resolveMaterialPalette(spec, seatPal);
     const tier = resolveBotTier(botDifficulty);
-    const artKey = isBot ? 'bot' : resolvedId;
-    const portraitSrc = `/art/${artKey}.png`;
-    const frame = PORTRAIT_FRAMING[artKey]?.circle || { x: 0, y: 0, size: 64 };
-    const [imgFailed, setImgFailed] = useState(false);
-
-    useEffect(() => {
-        setImgFailed(false);
-    }, [portraitSrc]);
-
     const classes = className ? `settler-portrait-svg ${className}` : 'settler-portrait-svg';
 
     return (
@@ -524,69 +1103,47 @@ export function SettlerPortrait({
             style={{ flexShrink: 0, display: 'inline-block' }}
             aria-hidden="true"
         >
-            {renderSharedDefs(uid, pal, tier.color)}
+            {renderMaterialDefs(uid, mat, seatPal, tier)}
             <defs>
                 <clipPath id={`${uid}-clip`}>
-                    <circle cx="32" cy="32" r="25.8" />
+                    <circle cx="32" cy="32" r="25.6" />
                 </clipPath>
             </defs>
 
-            {/* Circular medallion backdrop tinted with seat palette */}
-            <circle cx="32" cy="32" r="29" fill={isBot ? `url(#${uid}-bot-bg)` : `url(#${uid}-portrait-bg)`} />
+            {/* Medallion disc backdrop */}
+            <circle cx="32" cy="32" r="29" fill={`url(#${uid}-portrait-bg)`} />
 
-            {/* Painted 2D portrait with clean vector SVG fallback */}
+            {/* Live sculpted figurine bust */}
             <g clipPath={`url(#${uid}-clip)`}>
-                {!imgFailed ? (
-                    <image
-                        href={portraitSrc}
-                        x={frame.x}
-                        y={frame.y}
-                        width={frame.size}
-                        height={frame.size}
-                        preserveAspectRatio="xMidYMid slice"
-                        imageRendering="auto"
-                        onError={() => setImgFailed(true)}
-                    />
-                ) : isBot ? (
-                    <g transform="translate(32, 35.5) scale(0.84) translate(-55, -41)">
-                        {renderBotArt(uid, tier.color, true)}
+                {isBot ? (
+                    <g transform="translate(32, 34.5) scale(0.84) translate(-55, -43)">
+                        {renderBotFigurine(uid, tier, true)}
                     </g>
                 ) : (
-                    <g transform="translate(32, 33.5) scale(0.92) translate(-55, -44)">
-                        {renderCharacterArt(resolvedId, pal, false, uid, true)}
+                    <g transform="translate(32, 35) scale(0.88) translate(-55, -50)">
+                        {renderHeadBackHair(spec.base, uid, mat, spec.hat)}
+                        {renderBody(spec.base, uid, mat, seatPal, true)}
+                        {renderFace(spec.base, uid, mat)}
+                        {renderHat(spec.base, spec.hat, uid, mat, seatPal)}
+                        {renderWoodGrain(uid, mat)}
                     </g>
                 )}
-                {/* Recessed enamel shadow & subtle varnish highlight */}
-                <circle cx="32" cy="32" r="25.8" fill={`url(#${uid}-vignette)`} />
-                <circle cx="32" cy="32" r="25.6" fill="none" stroke="rgba(10, 14, 20, 0.36)" strokeWidth="1.8" />
+                <circle cx="32" cy="32" r="25.6" fill={`url(#${uid}-vignette)`} />
             </g>
 
             {/* Player seat-color enamel ring */}
-            <circle
-                cx="32"
-                cy="32"
-                r="27.2"
-                fill="none"
-                stroke={`url(#${uid}-coat)`}
-                strokeWidth="2.9"
-            />
+            <circle cx="32" cy="32" r="27.2" fill="none" stroke={`url(#${uid}-seat)`} strokeWidth="3.0" />
 
-            {/* Handcrafted antique-brass outer rim */}
-            <circle cx="32" cy="32" r="29.9" fill="none" stroke={`url(#${uid}-brass-rim)`} strokeWidth="2.6" />
-            <circle cx="32" cy="32" r="31.1" fill="none" stroke="rgba(18, 12, 6, 0.48)" strokeWidth="0.8" />
-            <path
-                d="M 13.5 13.5 A 26.5 26.5 0 0 1 46.5 9.8"
-                fill="none"
-                stroke="rgba(255, 252, 235, 0.58)"
-                strokeWidth="1.2"
-                strokeLinecap="round"
-            />
+            {/* Antique brass bezel rim */}
+            <circle cx="32" cy="32" r="29.9" fill="none" stroke={isBot ? `url(#${uid}-bot-trim)` : `url(#${uid}-metal)`} strokeWidth="2.5" />
+            <circle cx="32" cy="32" r="31.1" fill="none" stroke="rgba(18, 12, 6, 0.5)" strokeWidth="0.8" />
+            <path d="M 13.5 13.5 A 26.5 26.5 0 0 1 46.5 9.8" fill="none" stroke="rgba(255,252,235,0.52)" strokeWidth="1.2" strokeLinecap="round" />
 
-            {/* Bot difficulty jewel pip in brass bezel */}
+            {/* Bot difficulty jewel pip */}
             {isBot && (
                 <g>
-                    <circle cx="52.5" cy="52.5" r="7.2" fill="#0f172a" stroke={`url(#${uid}-brass-rim)`} strokeWidth="1.8" />
-                    <circle cx="52.5" cy="52.5" r="3.9" fill={`url(#${uid}-led)`} />
+                    <circle cx="52.5" cy="52.5" r="7.2" fill="#0f172a" stroke={`url(#${uid}-bot-trim)`} strokeWidth="1.8" />
+                    <circle cx="52.5" cy="52.5" r="3.9" fill={`url(#${uid}-bot-visor)`} />
                 </g>
             )}
         </svg>
@@ -605,18 +1162,10 @@ export default function SettlerAvatar({
 }) {
     const rawId = useId();
     const uid = `sa-${rawId.replace(/[^a-zA-Z0-9_-]/g, '')}`;
-    const { pal, safeIndex } = resolvePalette(seatIndex);
-    const resolvedId = resolveCharacterId(avatarId, safeIndex);
+    const { seatPal, safeIndex } = resolveSeatPalette(seatIndex);
+    const spec = parseAvatarSpec(avatarId, safeIndex);
+    const mat = resolveMaterialPalette(spec, seatPal);
     const tier = resolveBotTier(botDifficulty);
-    const artKey = isBot ? 'bot' : resolvedId;
-    const portraitSrc = `/art/${artKey}.png`;
-    const frame = PORTRAIT_FRAMING[artKey]?.hex || { x: 7.5, y: 25, size: 95 };
-    const [imgFailed, setImgFailed] = useState(false);
-
-    useEffect(() => {
-        setImgFailed(false);
-    }, [portraitSrc]);
-
     const height = Math.round(size * 1.48);
 
     if (isEmpty) {
@@ -632,235 +1181,54 @@ export default function SettlerAvatar({
             <svg width={size} height={height} viewBox="0 0 110 162" className="settler-svg is-pending" aria-hidden="true">
                 <ellipse cx="55" cy="146" rx="32" ry="8.5" fill="rgba(4, 14, 24, 0.35)" />
                 <g opacity="0.58" fill="#182430" stroke="#f2cf70" strokeWidth="1.5" strokeDasharray="4 3">
-                    <circle cx="55" cy="40" r="18" />
-                    <path d="M27 122 C27 84 36 64 55 64 C74 64 83 84 83 122 Z" />
-                    <rect x="40" y="120" width="12" height="24" rx="4" />
-                    <rect x="58" y="120" width="12" height="24" rx="4" />
+                    <circle cx="55" cy="46" r="17" />
+                    <path d="M 28 126 C 28 86 36 66 55 66 C 74 66 82 86 82 126 Z" />
+                    <ellipse cx="55" cy="133" rx="28" ry="7" />
                 </g>
             </svg>
         );
     }
-
-    // Automatic fallback to full-body vector SVG if painted asset fails to load
-    if (imgFailed) {
-        return (
-            <svg
-                width={size}
-                height={height}
-                viewBox="0 0 110 162"
-                className={`settler-svg ${isBot ? 'is-bot' : ''}`}
-                aria-hidden="true"
-            >
-                {renderSharedDefs(uid, pal, tier.color)}
-                <ellipse cx="55" cy="146" rx="34" ry="9" fill="rgba(4, 14, 24, 0.42)" />
-                {isBot ? renderBotArt(uid, tier.color, false) : renderCharacterArt(resolvedId, pal, isLeader, uid, false)}
-            </svg>
-        );
-    }
-
-    const botPipOffsets = tier.pips === 1 ? [0] : tier.pips === 2 ? [-6, 6] : [-10, 0, 10];
 
     return (
         <svg
             width={size}
             height={height}
             viewBox="0 0 110 162"
-            className={`settler-svg is-medallion ${isBot ? 'is-bot' : ''} ${isLeader ? 'is-leader' : ''}`}
+            className={`settler-svg is-figurine ${isBot ? 'is-bot' : ''} ${isLeader ? 'is-leader' : ''}`}
             aria-hidden="true"
         >
-            {renderSharedDefs(uid, pal, tier.color)}
-            <defs>
-                <clipPath id={`${uid}-hex-clip`}>
-                    <polygon points={HEX_INNER} />
-                </clipPath>
-            </defs>
+            {renderMaterialDefs(uid, mat, seatPal, tier)}
 
-            {/* Ground shadow */}
-            <ellipse cx="55" cy="147.5" rx="34" ry="8.4" fill="rgba(4, 14, 24, 0.44)" />
-
-            {/* Warm golden halo behind medallion for Party Leader / 1st Place */}
+            {/* Leader warm radial aura */}
             {isLeader && (
                 <circle
                     cx="55"
-                    cy="73"
+                    cy="76"
                     r="54"
                     fill={`url(#${uid}-leader-aura)`}
                     className="settler-leader-aura"
                 />
             )}
 
-            {/* Turned walnut & brass tabletop standee base */}
-            <g>
-                <path
-                    d="M 24 141.5 Q 55 150.5 86 141.5 L 81 132.5 Q 55 139.5 29 132.5 Z"
-                    fill={`url(#${uid}-walnut)`}
-                    stroke="#140d08"
-                    strokeWidth="1.6"
-                    strokeLinejoin="round"
-                />
-                <path
-                    d="M 26 142 Q 55 150 84 142"
-                    fill="none"
-                    stroke={`url(#${uid}-brass-rim)`}
-                    strokeWidth="2.1"
-                    strokeLinecap="round"
-                />
-                {/* Seat-colored velvet collar band */}
-                <path
-                    d="M 30 133.5 Q 55 140 80 133.5 L 74.5 125.5 Q 55 130.5 35.5 125.5 Z"
-                    fill={`url(#${uid}-coat)`}
-                    stroke="#1b140d"
-                    strokeWidth="1.4"
-                    strokeLinejoin="round"
-                />
-                <path
-                    d="M 34 128.5 Q 55 133.5 76 128.5"
-                    fill="none"
-                    stroke="rgba(255, 250, 232, 0.28)"
-                    strokeWidth="1.1"
-                    strokeLinecap="round"
-                />
-                {/* Brass cradle holding lower hex vertex */}
-                <path
-                    d="M 38 125.5 L 55 117.5 L 72 125.5 Q 55 130 38 125.5 Z"
-                    fill={`url(#${uid}-brass-bevel)`}
-                    stroke="#2b1908"
-                    strokeWidth="1.4"
-                    strokeLinejoin="round"
-                />
-            </g>
+            {/* Turned tabletop plinth base */}
+            {renderPlinth(uid, mat, seatPal, isBot, tier)}
 
-            {/* Handcrafted antique-brass hexagonal medallion frame */}
-            <polygon
-                points={HEX_OUTER}
-                fill={`url(#${uid}-brass-bevel)`}
-                stroke="#231407"
-                strokeWidth="2.1"
-                strokeLinejoin="round"
-            />
-            <polygon
-                points={HEX_GROOVE}
-                fill="#16120e"
-                stroke="rgba(255, 244, 200, 0.28)"
-                strokeWidth="0.9"
-                strokeLinejoin="round"
-            />
-
-            {/* Player seat-color enamel border */}
-            <polygon
-                points={HEX_SEAT}
-                fill={isBot ? `url(#${uid}-bot-bg)` : `url(#${uid}-portrait-bg)`}
-                stroke={`url(#${uid}-coat)`}
-                strokeWidth="4.6"
-                strokeLinejoin="round"
-            />
-
-            {/* Hand-painted 2D portrait inside hex bezel */}
-            <g clipPath={`url(#${uid}-hex-clip)`}>
-                <image
-                    href={portraitSrc}
-                    x={frame.x}
-                    y={frame.y}
-                    width={frame.size}
-                    height={frame.size}
-                    preserveAspectRatio="xMidYMid slice"
-                    imageRendering="auto"
-                    onError={() => setImgFailed(true)}
-                />
-                <rect x="13" y="31" width="84" height="84" fill={`url(#${uid}-vignette)`} />
-                <polygon points={HEX_INNER} fill={`url(#${uid}-glass-glint)`} />
-            </g>
-
-            {/* Inner crisp brass fillet rim */}
-            <polygon
-                points={HEX_INNER}
-                fill="none"
-                stroke={`url(#${uid}-brass-rim)`}
-                strokeWidth="1.8"
-                strokeLinejoin="round"
-            />
-
-            {/* Upper-left specular gleam along brass bezel */}
-            <polyline
-                points="14.2,94.5 14.2,49.4 55,25.6 93.8,48.0"
-                fill="none"
-                stroke="rgba(255, 252, 232, 0.48)"
-                strokeWidth="1.35"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-            />
-
-            {/* 6 corner antique-brass rivets */}
-            {HEX_RIVETS.map(([rx, ry], idx) => (
-                <g key={idx}>
-                    <circle cx={rx} cy={ry} r="2.2" fill="#3a230b" />
-                    <circle cx={rx} cy={ry} r="1.55" fill={`url(#${uid}-gold)`} />
-                    <circle cx={rx - 0.45} cy={ry - 0.45} r="0.45" fill="#fffdf2" opacity="0.85" />
-                </g>
-            ))}
-
-            {/* Leader golden crown finial crest */}
-            {isLeader && (
+            {/* Sculpted figurine */}
+            {isBot ? (
+                renderBotFigurine(uid, tier, false)
+            ) : (
                 <g>
-                    <path
-                        d="M 41.5 23.2 L 44.2 12.2 L 50.4 17.8 L 55 8.8 L 59.6 17.8 L 65.8 12.2 L 68.5 23.2 Q 55 26.4 41.5 23.2 Z"
-                        fill={`url(#${uid}-gold)`}
-                        stroke="#3b2309"
-                        strokeWidth="1.55"
-                        strokeLinejoin="round"
-                    />
-                    <path
-                        d="M 45.5 21.6 Q 55 23.8 64.5 21.6"
-                        fill="none"
-                        stroke="#7a4c12"
-                        strokeWidth="1.15"
-                        strokeLinecap="round"
-                    />
-                    <circle cx="44.2" cy="11.6" r="1.8" fill="#fff7cc" stroke="#5a360c" strokeWidth="0.9" />
-                    <circle cx="55" cy="8.2" r="2.2" fill="#fff7cc" stroke="#5a360c" strokeWidth="0.9" />
-                    <circle cx="65.8" cy="11.6" r="1.8" fill="#fff7cc" stroke="#5a360c" strokeWidth="0.9" />
-                    <circle cx="55" cy="18.8" r="1.9" fill={pal.coatLight} stroke="#3b2309" strokeWidth="0.8" />
+                    {renderHeadBackHair(spec.base, uid, mat, spec.hat)}
+                    {renderBody(spec.base, uid, mat, seatPal, false)}
+                    {renderFace(spec.base, uid, mat)}
+                    {renderHat(spec.base, spec.hat, uid, mat, seatPal)}
+                    {renderWoodGrain(uid, mat)}
+                    {renderProp(spec.base, spec.prop, uid, mat, seatPal)}
                 </g>
             )}
 
-            {/* Bot difficulty jewel crest badge */}
-            {isBot && (
-                <g>
-                    <rect
-                        x="35"
-                        y="116"
-                        width="40"
-                        height="14.5"
-                        rx="7.25"
-                        fill="#0f172a"
-                        stroke={`url(#${uid}-brass-rim)`}
-                        strokeWidth="1.7"
-                    />
-                    <rect
-                        x="37.2"
-                        y="118.2"
-                        width="35.6"
-                        height="10.1"
-                        rx="5"
-                        fill="#182334"
-                        stroke="rgba(255, 255, 255, 0.1)"
-                        strokeWidth="0.8"
-                    />
-                    {botPipOffsets.map((dx, i) => (
-                        <g key={i}>
-                            <circle cx={55 + dx} cy="123.25" r="3.4" fill={tier.glow} opacity="0.28" />
-                            <circle
-                                cx={55 + dx}
-                                cy="123.25"
-                                r="2.45"
-                                fill={`url(#${uid}-led)`}
-                                stroke="#09101c"
-                                strokeWidth="0.7"
-                            />
-                        </g>
-                    ))}
-                </g>
-            )}
+            {/* Party Leader / 1st Place floating miniature crown */}
+            {isLeader && renderLeaderCrown(uid, mat, seatPal)}
         </svg>
     );
 }
