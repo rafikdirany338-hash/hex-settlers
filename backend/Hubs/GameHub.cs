@@ -11,8 +11,10 @@ namespace HexSettlers.Api.Hubs;
 [Authorize]
 public class GameHub(GameManager gm, IServiceScopeFactory scopeFactory, IPiiCryptoService crypto) : Hub
 {
+    private const string GuestRestrictedMessage = "Create a free account to use friends, multiplayer, and account settings.";
     private int CurrentUserId => int.Parse(Context.User!.FindFirstValue(ClaimTypes.NameIdentifier)!);
     private string CurrentUsername => Context.User!.FindFirstValue(ClaimTypes.Name)!;
+    private bool IsGuest => string.Equals(Context.User?.FindFirstValue("guest"), "1", StringComparison.Ordinal);
 
     private async Task NotifyFriendsPresenceAsync(int userId, bool online)
     {
@@ -51,7 +53,8 @@ public class GameHub(GameManager gm, IServiceScopeFactory scopeFactory, IPiiCryp
 
         gm.TrackConnection(CurrentUserId, Context.ConnectionId, tokenStamp, () => Context.Abort());
         await base.OnConnectedAsync();
-        await NotifyFriendsPresenceAsync(CurrentUserId, true);
+        if (!IsGuest)
+            await NotifyFriendsPresenceAsync(CurrentUserId, true);
         if (gm.UserActiveGame.TryGetValue(CurrentUserId, out var gId))
         {
             var view = gm.GetViewForUser(gId, CurrentUserId);
@@ -73,13 +76,18 @@ public class GameHub(GameManager gm, IServiceScopeFactory scopeFactory, IPiiCryp
     {
         gm.RemoveConnection(CurrentUserId, Context.ConnectionId);
         gm.LeaveMatchmaking(CurrentUserId);
-        if (!gm.IsOnline(CurrentUserId))
+        if (!IsGuest && !gm.IsOnline(CurrentUserId))
             await NotifyFriendsPresenceAsync(CurrentUserId, false);
         await base.OnDisconnectedAsync(exception);
     }
 
     public async Task CreateLobby(int maxPlayers, bool isPrivate, string? name)
     {
+        if (IsGuest && !isPrivate)
+        {
+            await Clients.Caller.SendAsync("Error", GuestRestrictedMessage);
+            return;
+        }
         if (!gm.CheckUserRateLimit(CurrentUserId, "lobby", 10, TimeSpan.FromSeconds(60)))
         {
             await Clients.Caller.SendAsync("Error", "Too many lobby actions. Please wait a moment.");
@@ -100,6 +108,11 @@ public class GameHub(GameManager gm, IServiceScopeFactory scopeFactory, IPiiCryp
 
     public async Task JoinLobby(string lobbyId)
     {
+        if (IsGuest)
+        {
+            await Clients.Caller.SendAsync("Error", GuestRestrictedMessage);
+            return;
+        }
         if (!gm.CheckUserRateLimit(CurrentUserId, "lobby", 10, TimeSpan.FromSeconds(60)))
         {
             await Clients.Caller.SendAsync("Error", "Too many lobby actions. Please wait a moment.");
@@ -153,6 +166,11 @@ public class GameHub(GameManager gm, IServiceScopeFactory scopeFactory, IPiiCryp
 
     public async Task InviteFriend(string lobbyId, int friendUserId)
     {
+        if (IsGuest)
+        {
+            await Clients.Caller.SendAsync("Error", GuestRestrictedMessage);
+            return;
+        }
         if (!gm.CheckUserRateLimit(CurrentUserId, "invite", 6, TimeSpan.FromSeconds(60)))
         {
             await Clients.Caller.SendAsync("Error", "Slow down — too many invites sent.");
@@ -192,6 +210,11 @@ public class GameHub(GameManager gm, IServiceScopeFactory scopeFactory, IPiiCryp
 
     public async Task EnsurePartyAndInvite(int friendUserId)
     {
+        if (IsGuest)
+        {
+            await Clients.Caller.SendAsync("Error", GuestRestrictedMessage);
+            return;
+        }
         if (!gm.CheckUserRateLimit(CurrentUserId, "invite", 6, TimeSpan.FromSeconds(60)))
         {
             await Clients.Caller.SendAsync("Error", "Slow down — too many invites sent.");
@@ -302,6 +325,11 @@ public class GameHub(GameManager gm, IServiceScopeFactory scopeFactory, IPiiCryp
 
     public async Task UpdateLobbySettings(string lobbyId, int maxPlayers, bool isPrivate, string? name)
     {
+        if (IsGuest && !isPrivate)
+        {
+            await Clients.Caller.SendAsync("Error", GuestRestrictedMessage);
+            return;
+        }
         if (!gm.CheckUserRateLimit(CurrentUserId, "lobby", 10, TimeSpan.FromSeconds(60)))
         {
             await Clients.Caller.SendAsync("Error", "Too many lobby actions. Please wait a moment.");
@@ -329,9 +357,39 @@ public class GameHub(GameManager gm, IServiceScopeFactory scopeFactory, IPiiCryp
 
     public async Task JoinMatchmaking(int playerCount)
     {
+        if (IsGuest)
+        {
+            await Clients.Caller.SendAsync("Error", GuestRestrictedMessage);
+            return;
+        }
         var (ok, err, matched, _, queueSize) = await gm.JoinMatchmakingAsync(playerCount, CurrentUserId, CurrentUsername);
         if (!ok) { await Clients.Caller.SendAsync("Error", err); return; }
         await Clients.Caller.SendAsync("QueueStatus", new { inQueue = !matched, playerCount, queueSize });
+    }
+
+    public async Task StartQuickBotMatch()
+    {
+        if (!gm.CheckUserRateLimit(CurrentUserId, "lobby", 10, TimeSpan.FromSeconds(60)))
+        {
+            await Clients.Caller.SendAsync("Error", "Too many lobby actions. Please wait a moment.");
+            return;
+        }
+
+        var (ok, err, _, leftLobbyId, oldRoom) = await gm.LaunchQuickSoloBotGameAsync(CurrentUserId, CurrentUsername);
+        if (!ok)
+        {
+            await Clients.Caller.SendAsync("Error", err ?? "Could not start bot match.");
+            return;
+        }
+
+        if (leftLobbyId != null)
+        {
+            await Groups.RemoveFromGroupAsync(Context.ConnectionId, $"lobby:{leftLobbyId}");
+            if (oldRoom != null)
+                await Clients.Group($"lobby:{leftLobbyId}").SendAsync("LobbyUpdated", oldRoom);
+            await Clients.Caller.SendAsync("LobbyUpdated", (object?)null);
+            await Clients.All.SendAsync("LobbiesUpdated", gm.GetPublicLobbies());
+        }
     }
 
     public async Task LeaveMatchmaking()

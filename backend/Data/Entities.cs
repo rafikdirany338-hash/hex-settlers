@@ -9,6 +9,7 @@ public class User
     public string UsernameHash { get; set; } = "";
     public string PasswordHash { get; set; } = "";
     public string SecurityStamp { get; set; } = Guid.NewGuid().ToString("N");
+    public bool IsGuest { get; set; }
     public int Wins { get; set; }
     public int GamesPlayed { get; set; }
     public int CurrentWinStreak { get; set; }

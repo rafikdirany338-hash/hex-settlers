@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { apiFetch } from '../api.js';
-import { isMuted, toggleMute } from '../sound.js';
+import { isMuted, toggleMute, isAmbienceOn, toggleAmbience } from '../sound.js';
+import { BOARD_THEMES, getBoardTheme, setBoardTheme } from '../boardTheme.js';
 import SettlerAvatar, { CHARACTERS } from './SettlerAvatar.jsx';
 import './hub-fx.css';
 import {
@@ -26,7 +27,8 @@ import {
     BookIcon,
     UserPlusIcon,
     DiceIcon,
-    ArrowLeftIcon
+    ArrowLeftIcon,
+    TrophyIcon
 } from './Icons.jsx';
 
 const HUB_STARS = [
@@ -61,6 +63,69 @@ function botTierLabel(diff) {
     if (diff === 'Medium' || diff === 1) return 'Intermediate';
     if (diff === 'Hard' || diff === 2) return 'Expert';
     return diff;
+}
+
+function MusicNoteIcon({ size = 14 }) {
+    return (
+        <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M9 18V5l12-2v13" />
+            <circle cx="6" cy="18" r="3" />
+            <circle cx="18" cy="16" r="3" />
+        </svg>
+    );
+}
+
+function MedalEmblem({ kind, earned }) {
+    const accent = earned ? '#f2cf70' : '#94a3b8';
+    switch (kind) {
+        case 'trophy':
+            return <TrophyIcon size={18} />;
+        case 'crown':
+            return <CrownIcon size={18} />;
+        case 'road':
+            return <PathIcon size={18} />;
+        case 'sword':
+            return <SwordIcon size={18} />;
+        case 'city':
+            return <PieceIcon type="city" color={earned ? '#d98a18' : '#7a8798'} size={18} />;
+        case 'highway':
+            return <PieceIcon type="road" color={earned ? '#c95628' : '#7a8798'} size={18} />;
+        case 'flame':
+            return (
+                <svg width={18} height={18} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                    <path
+                        d="M12.3 2.5c.8 3.1-1.3 4.9-2.2 6.4-.8 1.3-.8 2.8.2 3.8.5-1.1 1.6-1.9 2.5-2.8 1.9 1.6 3.7 3.7 3.7 6.3a4.7 4.7 0 0 1-9.4 0c0-3.2 2.4-6.3 5.2-13.7Z"
+                        fill={earned ? '#f59e0b' : 'none'}
+                        stroke={earned ? '#78350f' : 'currentColor'}
+                        strokeWidth="1.8"
+                        strokeLinejoin="round"
+                    />
+                </svg>
+            );
+        default:
+            return (
+                <svg width={18} height={18} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                    <circle cx="12" cy="12" r="8.5" stroke={earned ? '#78480a' : 'currentColor'} strokeWidth="1.7" fill={earned ? 'rgba(242, 207, 112, 0.25)' : 'none'} />
+                    <polygon points="12,6 14.2,10.5 19,12 14.2,13.5 12,18 9.8,13.5 5,12 9.8,10.5" fill={accent} stroke={earned ? '#5c3406' : 'currentColor'} strokeWidth="1.2" strokeLinejoin="round" />
+                </svg>
+            );
+    }
+}
+
+function GuestCtaBanner({ title, body, onCreateAccount }) {
+    return (
+        <div className="guest-cta-banner">
+            <div className="guest-cta-copy">
+                <strong>{title}</strong>
+                <p>{body}</p>
+            </div>
+            {onCreateAccount && (
+                <button type="button" className="btn-amber full" onClick={onCreateAccount}>
+                    Create Account
+                </button>
+            )}
+        </div>
+    );
 }
 
 function PasswordInput({ value, onChange, placeholder, autoComplete, required = true }) {
@@ -98,6 +163,7 @@ export default function LobbyView({
     friendsData,
     refreshFriends,
     onAccountUpdated,
+    onCreateAccount,
     onLogout,
     resolvedTheme,
     onToggleTheme,
@@ -105,6 +171,7 @@ export default function LobbyView({
     onAcceptInvite,
     onDismissInvite
 }) {
+    const isGuest = Boolean(user?.isGuest);
     const [screen, setScreen] = useState('hub'); // 'hub' | 'play'
     const [activeModal, setActiveModal] = useState(null); // null | 'profile' | 'friends' | 'tables' | 'rules' | 'account' | 'addSlot' | 'character'
 
@@ -117,6 +184,19 @@ export default function LobbyView({
     const [copiedCode, setCopiedCode] = useState(false);
     const [copiedLink, setCopiedLink] = useState(false);
     const [muted, setMutedState] = useState(() => isMuted());
+    const [ambienceOn, setAmbienceState] = useState(() => isAmbienceOn());
+    const [boardTheme, setBoardThemeState] = useState(() => getBoardTheme());
+
+    useEffect(() => {
+        const syncAmbience = () => setAmbienceState(isAmbienceOn());
+        const syncBoard = () => setBoardThemeState(getBoardTheme());
+        window.addEventListener('hexsettlers-ambience-change', syncAmbience);
+        window.addEventListener('hexsettlers-board-theme-change', syncBoard);
+        return () => {
+            window.removeEventListener('hexsettlers-ambience-change', syncAmbience);
+            window.removeEventListener('hexsettlers-board-theme-change', syncBoard);
+        };
+    }, []);
 
     // Career Profile & Match History
     const [profile, setProfile] = useState(null);
@@ -378,6 +458,18 @@ export default function LobbyView({
         ? new Date(stats.memberSinceUtc).toLocaleDateString(undefined, { month: 'short', year: 'numeric' })
         : null;
 
+    const careerMedals = [
+        { id: 'first-victory', name: 'First Victory', desc: 'Win your first match', icon: 'trophy', current: stats.wins ?? 0, target: 1 },
+        { id: 'veteran-settler', name: 'Veteran Settler', desc: 'Play 5 matches', icon: 'compass', current: stats.gamesPlayed ?? 0, target: 5 },
+        { id: 'island-champion', name: 'Island Champion', desc: 'Claim 5 victories', icon: 'crown', current: stats.wins ?? 0, target: 5 },
+        { id: 'hot-streak', name: 'Hot Streak', desc: 'Reach a 3-game win streak', icon: 'flame', current: stats.bestWinStreak ?? 0, target: 3 },
+        { id: 'road-baron', name: 'Road Baron', desc: 'Earn the Longest Road award', icon: 'road', current: stats.longestRoadAwards ?? 0, target: 1 },
+        { id: 'iron-marshal', name: 'Iron Marshal', desc: 'Earn the Largest Force award', icon: 'sword', current: stats.largestArmyAwards ?? 0, target: 1 },
+        { id: 'master-architect', name: 'Master Architect', desc: 'Build 10 Cities', icon: 'city', current: stats.totalCitiesBuilt ?? 0, target: 10 },
+        { id: 'highway-builder', name: 'Highway Builder', desc: 'Build 50 Roads', icon: 'highway', current: stats.totalRoadsBuilt ?? 0, target: 50 }
+    ].map((m) => ({ ...m, earned: m.current >= m.target }));
+    const earnedMedalsCount = careerMedals.filter((m) => m.earned).length;
+
     const alreadySeatedIds = new Set(slots.filter((s) => s.userId != null).map((s) => s.userId));
     const pendingIds = new Set(pendingInvites.map((p) => p.userId));
 
@@ -462,7 +554,10 @@ export default function LobbyView({
                             <span className="hub-profile-tag">Profile</span>
                         </span>
                         <span className="hub-profile-meta">
-                            <strong>{user.username}</strong>
+                            <span className="hub-profile-name-row">
+                                <strong>{user.username}</strong>
+                                {isGuest && <span className="guest-pill">Guest</span>}
+                            </span>
                             <span className="hub-profile-wins">{user.wins} Wins • {user.gamesPlayed} Games</span>
                         </span>
                     </button>
@@ -496,6 +591,16 @@ export default function LobbyView({
                         aria-label={muted ? 'Unmute sound effects' : 'Mute sound effects'}
                     >
                         {muted ? <VolumeOffIcon size={14} /> : <VolumeOnIcon size={14} />}
+                    </button>
+                    <button
+                        type="button"
+                        className={`wood-btn sm icon-only-btn ${ambienceOn && !muted ? 'ambience-active' : ''}`}
+                        onClick={() => setAmbienceState(toggleAmbience())}
+                        title={ambienceOn ? 'Turn off Harbor Ambience' : 'Turn on Harbor Ambience (ocean waves & harp)'}
+                        aria-label={ambienceOn ? 'Turn off Harbor Ambience' : 'Turn on Harbor Ambience'}
+                        aria-pressed={ambienceOn}
+                    >
+                        <MusicNoteIcon size={14} />
                     </button>
                     <button type="button" className="wood-btn sm" onClick={onLogout} title="Log Out">
                         <LogOutIcon size={14} />
@@ -541,13 +646,17 @@ export default function LobbyView({
                                 <CrownIcon size={14} />
                                 <span>{lobby.name}</span>
                                 <span className="hub-party-count">{slots.length}/{lobby.maxPlayers}</span>
-                                <span className={`hub-party-vis ${lobby.isPrivate ? 'priv' : 'pub'}`}>
-                                    {lobby.isPrivate ? 'Private' : 'Public'}
-                                </span>
-                                <button type="button" className="hub-mini-copy" onClick={copyInviteLink} title="Copy invite link">
-                                    {copiedLink ? <CheckIcon size={13} /> : <LinkIcon size={13} />}
-                                    <span>{copiedLink ? 'Copied' : 'Invite'}</span>
-                                </button>
+                                {!isGuest && (
+                                    <span className={`hub-party-vis ${lobby.isPrivate ? 'priv' : 'pub'}`}>
+                                        {lobby.isPrivate ? 'Private' : 'Public'}
+                                    </span>
+                                )}
+                                {!isGuest && (
+                                    <button type="button" className="hub-mini-copy" onClick={copyInviteLink} title="Copy invite link">
+                                        {copiedLink ? <CheckIcon size={13} /> : <LinkIcon size={13} />}
+                                        <span>{copiedLink ? 'Copied' : 'Invite'}</span>
+                                    </button>
+                                )}
                             </div>
                         )}
 
@@ -742,12 +851,14 @@ export default function LobbyView({
                         <div>
                             <h1 className="play-setup-title">Ready to Settle</h1>
                             <p className="play-setup-sub">
-                                {lobby
-                                    ? `Party: ${lobby.name} (${slots.length}/${lobby.maxPlayers} players)`
-                                    : 'Play solo with bots, open a table for friends, or join a quick match.'}
+                                {isGuest
+                                    ? 'Solo vs Bots — add AI opponents, pick an island season, and start settling!'
+                                    : lobby
+                                        ? `Party: ${lobby.name} (${slots.length}/${lobby.maxPlayers} players)`
+                                        : 'Play solo with bots, open a table for friends, or join a quick match.'}
                             </p>
                         </div>
-                        {lobby && (
+                        {lobby && !isGuest && (
                             <div className="room-code-row">
                                 <button type="button" className="code-copy-pill" onClick={copyCode}>
                                     {copiedCode ? <CheckIcon size={13} /> : <CopyIcon size={13} />}
@@ -760,6 +871,34 @@ export default function LobbyView({
                             </div>
                         )}
                     </div>
+
+                    {/* Board Season Selector */}
+                    <section className="parchment-panel season-selector-panel" aria-label="Board Season">
+                        <div className="season-selector-head">
+                            <span className="field-label" style={{ margin: 0 }}>Board Season</span>
+                            <span className="muted-ink">Choose your island mood before launching</span>
+                        </div>
+                        <div className="season-pill-row">
+                            {BOARD_THEMES.map((t) => {
+                                const selected = boardTheme === t.id;
+                                return (
+                                    <button
+                                        key={t.id}
+                                        type="button"
+                                        className={`hub-season-pill ${selected ? 'active' : ''}`}
+                                        onClick={() => {
+                                            setBoardTheme(t.id);
+                                            setBoardThemeState(t.id);
+                                        }}
+                                        aria-pressed={selected}
+                                    >
+                                        <span className="hub-season-swatch" style={{ background: t.swatch }} aria-hidden="true" />
+                                        <span>{t.name}</span>
+                                    </button>
+                                );
+                            })}
+                        </div>
+                    </section>
 
                     <div className="play-setup-grid">
                         {/* Party Roster & Start */}
@@ -813,7 +952,7 @@ export default function LobbyView({
                                 </div>
                             )}
 
-                            {isHost && (
+                            {isHost && !isGuest && (
                                 <div className="play-invite-row">
                                     <button type="button" className="wood-btn sm full" onClick={() => setActiveModal('friends')}>
                                         <UsersIcon size={14} />
@@ -832,7 +971,7 @@ export default function LobbyView({
                                     <DiceIcon size={18} />
                                     <span>
                                         {!lobby || slots.length < 2
-                                            ? 'Add Bot or Friend to Start'
+                                            ? (isGuest ? 'Add a Bot to Start' : 'Add Bot or Friend to Start')
                                             : `Start Match (${slots.length}P)`}
                                     </span>
                                 </button>
@@ -844,100 +983,114 @@ export default function LobbyView({
                             )}
                         </section>
 
-                        {/* Open Table / Public-Private Settings & Quick Match */}
-                        <section className="parchment-panel">
-                            <div className="panel-header-bar compact">
-                                <h2 className="panel-heading sm">
-                                    {lobby && isHost ? 'Table Settings' : 'Create or Join Table'}
-                                </h2>
-                                <span className="muted-ink">
-                                    {isPrivate ? 'Invite / Code only' : 'Open to everyone'}
-                                </span>
-                            </div>
-
-                            {isHost ? (
-                                <form className="form-stack" onSubmit={handleTableSubmit}>
-                                    <label className="auth-field">
-                                        <span>Table Name</span>
-                                        <input
-                                            className="parchment-input"
-                                            maxLength={40}
-                                            placeholder={`${user.username}'s Table`}
-                                            value={roomName}
-                                            onChange={(e) => setRoomName(e.target.value)}
-                                        />
-                                    </label>
-                                    <div className="play-settings-row">
-                                        <label className="auth-field" style={{ flex: 1 }}>
-                                            <span>Max Players</span>
-                                            <select
-                                                className="parchment-select"
-                                                value={maxPlayers}
-                                                onChange={(e) => setMaxPlayers(Number(e.target.value))}
-                                            >
-                                                <option value={2} disabled={slots.length > 2}>2 Players</option>
-                                                <option value={3} disabled={slots.length > 3}>3 Players</option>
-                                                <option value={4}>4 Players</option>
-                                            </select>
-                                        </label>
-                                        <label className="check-pill" style={{ alignSelf: 'end', minHeight: 40 }}>
-                                            <input
-                                                type="checkbox"
-                                                checked={!isPrivate}
-                                                onChange={(e) => setIsPrivate(!e.target.checked)}
-                                            />
-                                            <span>Public Table</span>
-                                        </label>
-                                    </div>
-                                    <button type="submit" className="btn-emerald full">
-                                        {lobby ? 'Update Table Settings' : 'Open Table'}
-                                    </button>
-                                </form>
-                            ) : (
-                                <p className="muted-ink" style={{ margin: 0 }}>
-                                    Only the party leader can change table visibility and player count.
-                                </p>
-                            )}
-
-                            {!lobby && (
-                                <div className="play-quick-section">
-                                    <div className="panel-header-bar compact">
-                                        <h3 className="section-title" style={{ margin: 0 }}>Quick Matchmaking</h3>
-                                    </div>
-                                    {queueStatus?.inQueue ? (
-                                        <div className="queue-banner">
-                                            <span className="queue-spinner" aria-hidden="true" />
-                                            <div style={{ flex: 1 }}>
-                                                <strong>Searching for {queueStatus.playerCount}P match…</strong>
-                                                <div className="muted-ink">{queueStatus.queueSize} in queue</div>
-                                            </div>
-                                            <button type="button" className="wood-btn sm" onClick={() => hub.invoke('LeaveMatchmaking')}>
-                                                Cancel
-                                            </button>
-                                        </div>
-                                    ) : (
-                                        <div className="play-bot-btns">
-                                            {[2, 3, 4].map((n) => (
-                                                <button
-                                                    key={n}
-                                                    type="button"
-                                                    className="wood-btn sm"
-                                                    onClick={() => hub.invoke('JoinMatchmaking', n)}
-                                                >
-                                                    Quick {n}P
-                                                </button>
-                                            ))}
-                                        </div>
-                                    )}
+                        {/* Open Table / Public-Private Settings & Quick Match (hidden for Guests) */}
+                        {isGuest ? (
+                            <section className="parchment-panel">
+                                <div className="panel-header-bar compact">
+                                    <h2 className="panel-heading sm">Play With Friends Online</h2>
+                                    <span className="guest-pill inline">Guest Mode</span>
                                 </div>
-                            )}
+                                <GuestCtaBanner
+                                    title="Unlock Multiplayer & Saved Stats"
+                                    body="Guest mode supports full Solo vs Bots matches. Create a free account anytime to host public or private tables, join quick matchmaking, add friends, and keep your medals & career history."
+                                    onCreateAccount={onCreateAccount}
+                                />
+                            </section>
+                        ) : (
+                            <section className="parchment-panel">
+                                <div className="panel-header-bar compact">
+                                    <h2 className="panel-heading sm">
+                                        {lobby && isHost ? 'Table Settings' : 'Create or Join Table'}
+                                    </h2>
+                                    <span className="muted-ink">
+                                        {isPrivate ? 'Invite / Code only' : 'Open to everyone'}
+                                    </span>
+                                </div>
 
-                            <div className="play-quick-section">
-                                <button type="button" className="wood-btn sm full" onClick={() => setActiveModal('tables')}>
-                                    Browse Open Public Tables ({publicLobbies.length})
-                                </button>
-                            </div>
-                        </section>
+                                {isHost ? (
+                                    <form className="form-stack" onSubmit={handleTableSubmit}>
+                                        <label className="auth-field">
+                                            <span>Table Name</span>
+                                            <input
+                                                className="parchment-input"
+                                                maxLength={40}
+                                                placeholder={`${user.username}'s Table`}
+                                                value={roomName}
+                                                onChange={(e) => setRoomName(e.target.value)}
+                                            />
+                                        </label>
+                                        <div className="play-settings-row">
+                                            <label className="auth-field" style={{ flex: 1 }}>
+                                                <span>Max Players</span>
+                                                <select
+                                                    className="parchment-select"
+                                                    value={maxPlayers}
+                                                    onChange={(e) => setMaxPlayers(Number(e.target.value))}
+                                                >
+                                                    <option value={2} disabled={slots.length > 2}>2 Players</option>
+                                                    <option value={3} disabled={slots.length > 3}>3 Players</option>
+                                                    <option value={4}>4 Players</option>
+                                                </select>
+                                            </label>
+                                            <label className="check-pill" style={{ alignSelf: 'end', minHeight: 40 }}>
+                                                <input
+                                                    type="checkbox"
+                                                    checked={!isPrivate}
+                                                    onChange={(e) => setIsPrivate(!e.target.checked)}
+                                                />
+                                                <span>Public Table</span>
+                                            </label>
+                                        </div>
+                                        <button type="submit" className="btn-emerald full">
+                                            {lobby ? 'Update Table Settings' : 'Open Table'}
+                                        </button>
+                                    </form>
+                                ) : (
+                                    <p className="muted-ink" style={{ margin: 0 }}>
+                                        Only the party leader can change table visibility and player count.
+                                    </p>
+                                )}
+
+                                {!lobby && (
+                                    <div className="play-quick-section">
+                                        <div className="panel-header-bar compact">
+                                            <h3 className="section-title" style={{ margin: 0 }}>Quick Matchmaking</h3>
+                                        </div>
+                                        {queueStatus?.inQueue ? (
+                                            <div className="queue-banner">
+                                                <span className="queue-spinner" aria-hidden="true" />
+                                                <div style={{ flex: 1 }}>
+                                                    <strong>Searching for {queueStatus.playerCount}P match…</strong>
+                                                    <div className="muted-ink">{queueStatus.queueSize} in queue</div>
+                                                </div>
+                                                <button type="button" className="wood-btn sm" onClick={() => hub.invoke('LeaveMatchmaking')}>
+                                                    Cancel
+                                                </button>
+                                            </div>
+                                        ) : (
+                                            <div className="play-bot-btns">
+                                                {[2, 3, 4].map((n) => (
+                                                    <button
+                                                        key={n}
+                                                        type="button"
+                                                        className="wood-btn sm"
+                                                        onClick={() => hub.invoke('JoinMatchmaking', n)}
+                                                    >
+                                                        Quick {n}P
+                                                    </button>
+                                                ))}
+                                            </div>
+                                        )}
+                                    </div>
+                                )}
+
+                                <div className="play-quick-section">
+                                    <button type="button" className="wood-btn sm full" onClick={() => setActiveModal('tables')}>
+                                        Browse Open Public Tables ({publicLobbies.length})
+                                    </button>
+                                </div>
+                            </section>
+                        )}
                     </div>
                 </main>
             )}
@@ -954,43 +1107,45 @@ export default function LobbyView({
                             <button type="button" className="wood-btn sm" onClick={() => setActiveModal(null)}>Close</button>
                         </div>
 
-                        <div className="form-stack">
-                            <span className="field-label">Invite a Friend</span>
-                            {friendsData.friends.length === 0 ? (
-                                <div className="lobby-empty-line">
-                                    No friends yet. Open Friends to add someone by username or email.
-                                </div>
-                            ) : (
-                                <div className="rank-list">
-                                    {friendsData.friends.map((f) => {
-                                        const seated = alreadySeatedIds.has(f.userId);
-                                        const invited = pendingIds.has(f.userId);
-                                        return (
-                                            <div key={f.friendshipId} className="rank-row">
-                                                <span className="rank-left">
-                                                    <span className={`online-dot ${f.online ? 'on' : ''}`} />
-                                                    <strong>{f.username}</strong>
-                                                </span>
-                                                <button
-                                                    type="button"
-                                                    className={seated || invited ? 'wood-btn sm' : 'btn-amber sm'}
-                                                    disabled={seated || invited}
-                                                    onClick={() => {
-                                                        handleInviteFriend(f.userId);
-                                                        setActiveModal(null);
-                                                    }}
-                                                >
-                                                    {seated ? 'In Party' : invited ? 'Invited' : 'Invite'}
-                                                </button>
-                                            </div>
-                                        );
-                                    })}
-                                </div>
-                            )}
-                        </div>
+                        {!isGuest && (
+                            <div className="form-stack">
+                                <span className="field-label">Invite a Friend</span>
+                                {friendsData.friends.length === 0 ? (
+                                    <div className="lobby-empty-line">
+                                        No friends yet. Open Friends to add someone by username or email.
+                                    </div>
+                                ) : (
+                                    <div className="rank-list">
+                                        {friendsData.friends.map((f) => {
+                                            const seated = alreadySeatedIds.has(f.userId);
+                                            const invited = pendingIds.has(f.userId);
+                                            return (
+                                                <div key={f.friendshipId} className="rank-row">
+                                                    <span className="rank-left">
+                                                        <span className={`online-dot ${f.online ? 'on' : ''}`} />
+                                                        <strong>{f.username}</strong>
+                                                    </span>
+                                                    <button
+                                                        type="button"
+                                                        className={seated || invited ? 'wood-btn sm' : 'btn-amber sm'}
+                                                        disabled={seated || invited}
+                                                        onClick={() => {
+                                                            handleInviteFriend(f.userId);
+                                                            setActiveModal(null);
+                                                        }}
+                                                    >
+                                                        {seated ? 'In Party' : invited ? 'Invited' : 'Invite'}
+                                                    </button>
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
+                                )}
+                            </div>
+                        )}
 
-                        <div className="form-stack" style={{ paddingTop: '0.5rem', borderTop: '1px solid var(--surface-divider)' }}>
-                            <span className="field-label">Or Add an AI Bot</span>
+                        <div className="form-stack" style={isGuest ? undefined : { paddingTop: '0.5rem', borderTop: '1px solid var(--surface-divider)' }}>
+                            <span className="field-label">{isGuest ? 'Add an AI Bot' : 'Or Add an AI Bot'}</span>
                             <div className="play-bot-btns">
                                 {['Easy', 'Medium', 'Hard'].map((tier) => (
                                     <button
@@ -1008,7 +1163,15 @@ export default function LobbyView({
                             </div>
                         </div>
 
-                        {lobby && (
+                        {isGuest && (
+                            <GuestCtaBanner
+                                title="Want to invite real friends?"
+                                body="Create a free account to add friends and host multiplayer parties."
+                                onCreateAccount={onCreateAccount ? () => { setActiveModal(null); onCreateAccount(); } : null}
+                            />
+                        )}
+
+                        {lobby && !isGuest && (
                             <button type="button" className="wood-btn sm full" onClick={copyInviteLink}>
                                 {copiedLink ? <CheckIcon size={14} /> : <LinkIcon size={14} />}
                                 <span>{copiedLink ? 'Invite Link Copied!' : 'Copy Party Invite Link'}</span>
@@ -1029,73 +1192,83 @@ export default function LobbyView({
                             <button type="button" className="wood-btn sm" onClick={() => setActiveModal(null)}>Close</button>
                         </div>
 
-                        <form className="row" onSubmit={addFriend} style={{ gap: '0.45rem', flexWrap: 'nowrap' }}>
-                            <input
-                                className="parchment-input"
-                                style={{ flex: 1, minWidth: 0 }}
-                                placeholder="Add by username or email"
-                                value={friendInput}
-                                onChange={(e) => setFriendInput(e.target.value)}
-                                required
+                        {isGuest ? (
+                            <GuestCtaBanner
+                                title="Friends Require an Account"
+                                body="Create a free HexSettlers account to add friends, see online status, and send party invites."
+                                onCreateAccount={onCreateAccount ? () => { setActiveModal(null); onCreateAccount(); } : null}
                             />
-                            <button type="submit" className="btn-amber sm">Add</button>
-                        </form>
-                        {friendMsg && <div className="muted-ink">{friendMsg}</div>}
+                        ) : (
+                            <>
+                                <form className="row" onSubmit={addFriend} style={{ gap: '0.45rem', flexWrap: 'nowrap' }}>
+                                    <input
+                                        className="parchment-input"
+                                        style={{ flex: 1, minWidth: 0 }}
+                                        placeholder="Add by username or email"
+                                        value={friendInput}
+                                        onChange={(e) => setFriendInput(e.target.value)}
+                                        required
+                                    />
+                                    <button type="submit" className="btn-amber sm">Add</button>
+                                </form>
+                                {friendMsg && <div className="muted-ink">{friendMsg}</div>}
 
-                        {friendsData.incoming.length > 0 && (
-                            <div className="form-stack">
-                                <span className="field-label">Requests ({friendsData.incoming.length})</span>
-                                {friendsData.incoming.map((r) => (
-                                    <div key={r.friendshipId} className="rank-row">
-                                        <strong>{r.username}</strong>
-                                        <span className="row" style={{ gap: '0.35rem' }}>
-                                            <button type="button" className="btn-emerald sm" onClick={() => acceptFriend(r.friendshipId)}>Accept</button>
-                                            <button type="button" className="wood-btn sm" onClick={() => removeFriend(r.friendshipId)}>Ignore</button>
-                                        </span>
-                                    </div>
-                                ))}
-                            </div>
-                        )}
-
-                        <div className="form-stack">
-                            <span className="field-label">Your Friends ({friendsData.friends.length})</span>
-                            {friendsData.friends.length === 0 ? (
-                                <div className="lobby-empty-line">No friends added yet.</div>
-                            ) : (
-                                <div className="rank-list">
-                                    {friendsData.friends.map((f) => {
-                                        const seated = alreadySeatedIds.has(f.userId);
-                                        const invited = pendingIds.has(f.userId);
-                                        return (
-                                            <div key={f.friendshipId} className="rank-row">
-                                                <span className="rank-left">
-                                                    <span className={`online-dot ${f.online ? 'on' : ''}`} />
-                                                    <strong>{f.username}</strong>
-                                                </span>
+                                {friendsData.incoming.length > 0 && (
+                                    <div className="form-stack">
+                                        <span className="field-label">Requests ({friendsData.incoming.length})</span>
+                                        {friendsData.incoming.map((r) => (
+                                            <div key={r.friendshipId} className="rank-row">
+                                                <strong>{r.username}</strong>
                                                 <span className="row" style={{ gap: '0.35rem' }}>
-                                                    <button
-                                                        type="button"
-                                                        className={seated || invited ? 'wood-btn sm' : 'btn-amber sm'}
-                                                        disabled={seated || invited}
-                                                        onClick={() => handleInviteFriend(f.userId)}
-                                                    >
-                                                        {seated ? 'In Party' : invited ? 'Invited' : 'Invite'}
-                                                    </button>
-                                                    <button
-                                                        type="button"
-                                                        className="wood-btn sm"
-                                                        onClick={() => removeFriend(f.friendshipId)}
-                                                        title="Remove friend"
-                                                    >
-                                                        ✕
-                                                    </button>
+                                                    <button type="button" className="btn-emerald sm" onClick={() => acceptFriend(r.friendshipId)}>Accept</button>
+                                                    <button type="button" className="wood-btn sm" onClick={() => removeFriend(r.friendshipId)}>Ignore</button>
                                                 </span>
                                             </div>
-                                        );
-                                    })}
+                                        ))}
+                                    </div>
+                                )}
+
+                                <div className="form-stack">
+                                    <span className="field-label">Your Friends ({friendsData.friends.length})</span>
+                                    {friendsData.friends.length === 0 ? (
+                                        <div className="lobby-empty-line">No friends added yet.</div>
+                                    ) : (
+                                        <div className="rank-list">
+                                            {friendsData.friends.map((f) => {
+                                                const seated = alreadySeatedIds.has(f.userId);
+                                                const invited = pendingIds.has(f.userId);
+                                                return (
+                                                    <div key={f.friendshipId} className="rank-row">
+                                                        <span className="rank-left">
+                                                            <span className={`online-dot ${f.online ? 'on' : ''}`} />
+                                                            <strong>{f.username}</strong>
+                                                        </span>
+                                                        <span className="row" style={{ gap: '0.35rem' }}>
+                                                            <button
+                                                                type="button"
+                                                                className={seated || invited ? 'wood-btn sm' : 'btn-amber sm'}
+                                                                disabled={seated || invited}
+                                                                onClick={() => handleInviteFriend(f.userId)}
+                                                            >
+                                                                {seated ? 'In Party' : invited ? 'Invited' : 'Invite'}
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                className="wood-btn sm"
+                                                                onClick={() => removeFriend(f.friendshipId)}
+                                                                title="Remove friend"
+                                                            >
+                                                                ✕
+                                                            </button>
+                                                        </span>
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                    )}
                                 </div>
-                            )}
-                        </div>
+                            </>
+                        )}
                     </div>
                 </div>
             )}
@@ -1111,42 +1284,52 @@ export default function LobbyView({
                             <button type="button" className="wood-btn sm" onClick={() => setActiveModal(null)}>Close</button>
                         </div>
 
-                        <form className="row" onSubmit={handleJoinByCode} style={{ gap: '0.45rem', flexWrap: 'nowrap' }}>
-                            <input
-                                className="parchment-input"
-                                style={{ flex: 1, minWidth: 0 }}
-                                placeholder="Enter room code"
-                                value={joinCode}
-                                onChange={(e) => setJoinCode(e.target.value)}
-                                required
+                        {isGuest ? (
+                            <GuestCtaBanner
+                                title="Online Tables Require an Account"
+                                body="Guests can play unlimited Solo vs Bots matches. Create a free account to browse public tables, enter room codes, and play live multiplayer."
+                                onCreateAccount={onCreateAccount ? () => { setActiveModal(null); onCreateAccount(); } : null}
                             />
-                            <button type="submit" className="btn-amber sm">Join Code</button>
-                        </form>
-
-                        {publicLobbies.length === 0 ? (
-                            <div className="empty-state">No public tables open right now. Click PLAY to open one!</div>
                         ) : (
-                            <div className="rank-list">
-                                {publicLobbies.map((room) => (
-                                    <div key={room.lobbyId} className="table-row">
-                                        <div>
-                                            <strong>{room.name}</strong>
-                                            <div className="muted-ink">{room.slots.length}/{room.maxPlayers} players • Code: {room.lobbyId}</div>
-                                        </div>
-                                        <button
-                                            type="button"
-                                            className="btn-amber sm"
-                                            disabled={room.slots.length >= room.maxPlayers || lobby?.lobbyId === room.lobbyId}
-                                            onClick={() => {
-                                                hub.invoke('JoinLobby', room.lobbyId);
-                                                setActiveModal(null);
-                                            }}
-                                        >
-                                            {lobby?.lobbyId === room.lobbyId ? 'Joined' : 'Join'}
-                                        </button>
+                            <>
+                                <form className="row" onSubmit={handleJoinByCode} style={{ gap: '0.45rem', flexWrap: 'nowrap' }}>
+                                    <input
+                                        className="parchment-input"
+                                        style={{ flex: 1, minWidth: 0 }}
+                                        placeholder="Enter room code"
+                                        value={joinCode}
+                                        onChange={(e) => setJoinCode(e.target.value)}
+                                        required
+                                    />
+                                    <button type="submit" className="btn-amber sm">Join Code</button>
+                                </form>
+
+                                {publicLobbies.length === 0 ? (
+                                    <div className="empty-state">No public tables open right now. Click PLAY to open one!</div>
+                                ) : (
+                                    <div className="rank-list">
+                                        {publicLobbies.map((room) => (
+                                            <div key={room.lobbyId} className="table-row">
+                                                <div>
+                                                    <strong>{room.name}</strong>
+                                                    <div className="muted-ink">{room.slots.length}/{room.maxPlayers} players • Code: {room.lobbyId}</div>
+                                                </div>
+                                                <button
+                                                    type="button"
+                                                    className="btn-amber sm"
+                                                    disabled={room.slots.length >= room.maxPlayers || lobby?.lobbyId === room.lobbyId}
+                                                    onClick={() => {
+                                                        hub.invoke('JoinLobby', room.lobbyId);
+                                                        setActiveModal(null);
+                                                    }}
+                                                >
+                                                    {lobby?.lobbyId === room.lobbyId ? 'Joined' : 'Join'}
+                                                </button>
+                                            </div>
+                                        ))}
                                     </div>
-                                ))}
-                            </div>
+                                )}
+                            </>
                         )}
                     </div>
                 </div>
@@ -1167,9 +1350,12 @@ export default function LobbyView({
                             <div className="profile-identity">
                                 <div className="profile-avatar" aria-hidden="true">{userInitial}</div>
                                 <div className="profile-identity-text">
-                                    <h2 className="panel-heading">{user.username}</h2>
+                                    <div className="profile-name-row">
+                                        <h2 className="panel-heading">{user.username}</h2>
+                                        {isGuest && <span className="guest-pill inline">Guest</span>}
+                                    </div>
                                     <span className="muted-ink">
-                                        {memberSinceLabel ? `Settler since ${memberSinceLabel}` : 'Island Settler'}
+                                        {isGuest ? 'Guest Settler Session' : memberSinceLabel ? `Settler since ${memberSinceLabel}` : 'Island Settler'}
                                     </span>
                                 </div>
                             </div>
@@ -1182,6 +1368,19 @@ export default function LobbyView({
                                 <span className="profile-pill">Best <strong>{stats.bestWinStreak}</strong></span>
                             </div>
                         </div>
+
+                        {isGuest && onCreateAccount && (
+                            <div className="guest-inline-strip">
+                                <span>Create a free account to keep your medals and match chronicle permanently.</span>
+                                <button
+                                    type="button"
+                                    className="btn-amber sm"
+                                    onClick={() => { setActiveModal(null); onCreateAccount(); }}
+                                >
+                                    Create Account
+                                </button>
+                            </div>
+                        )}
 
                         <div className="career-stats-grid" aria-label="Career Totals">
                             <div className="career-stat-tile">
@@ -1214,6 +1413,47 @@ export default function LobbyView({
                                 <strong className="career-stat-val">{stats.largestArmyAwards}</strong>
                                 <span className="career-stat-lbl">Largest Force</span>
                                 <span className="career-stat-sub">{stats.totalKnightsPlayed} knights</span>
+                            </div>
+                        </div>
+
+                        {/* Unlockable Career Medals */}
+                        <div className="form-stack">
+                            <div className="spread">
+                                <span className="field-label">Career Medals</span>
+                                <span className="muted-ink">{earnedMedalsCount} / {careerMedals.length} Unlocked</span>
+                            </div>
+                            <div className="medals-grid" aria-label="Career Medals">
+                                {careerMedals.map((m) => {
+                                    const clamped = Math.min(m.current, m.target);
+                                    const pct = Math.min(100, Math.round((clamped / m.target) * 100));
+                                    return (
+                                        <div
+                                            key={m.id}
+                                            className={`medal-card ${m.earned ? 'is-earned' : 'is-locked'}`}
+                                            title={`${m.name}: ${m.desc} (${clamped}/${m.target})`}
+                                        >
+                                            <span className="medal-crest" aria-hidden="true">
+                                                <MedalEmblem kind={m.icon} earned={m.earned} />
+                                            </span>
+                                            <strong className="medal-name">{m.name}</strong>
+                                            {m.earned ? (
+                                                <span className="medal-status-pill earned">
+                                                    <CheckIcon size={10} />
+                                                    <span>Earned</span>
+                                                </span>
+                                            ) : (
+                                                <span className="medal-status-pill locked">
+                                                    {clamped}/{m.target}
+                                                </span>
+                                            )}
+                                            {!m.earned && (
+                                                <span className="medal-progress-track" aria-hidden="true">
+                                                    <span className="medal-progress-fill" style={{ width: `${pct}%` }} />
+                                                </span>
+                                            )}
+                                        </div>
+                                    );
+                                })}
                             </div>
                         </div>
 
@@ -1350,7 +1590,7 @@ export default function LobbyView({
 
             {activeModal === 'account' && (
                 <div className="modal-backdrop" onClick={() => setActiveModal(null)}>
-                    <div className="modal-card parchment-modal hub-modal-lg" onClick={(e) => e.stopPropagation()}>
+                    <div className={`modal-card parchment-modal ${isGuest ? 'hub-modal-md' : 'hub-modal-lg'}`} onClick={(e) => e.stopPropagation()}>
                         <div className="spread">
                             <div className="modal-title-row">
                                 <KeyIcon size={20} />
@@ -1359,80 +1599,88 @@ export default function LobbyView({
                             <button type="button" className="wood-btn sm" onClick={() => setActiveModal(null)}>Close</button>
                         </div>
 
-                        <div className="lobby-account-grid">
-                            <form className="form-stack" onSubmit={handleSaveUsername}>
-                                <span className="field-label">Change Username</span>
-                                <div className="account-current-row">
-                                    <span className="muted-ink">Current</span>
-                                    <strong>{user.username}</strong>
-                                </div>
-                                <input
-                                    className="parchment-input"
-                                    placeholder="New username (3-24 chars)"
-                                    value={newUsername}
-                                    onChange={(e) => setNewUsername(e.target.value)}
-                                    required
-                                />
-                                <button type="submit" className="btn-amber full" disabled={usernameBusy}>
-                                    {usernameBusy ? 'Saving…' : 'Save Username'}
-                                </button>
-                                {usernameErr && <div className="banner-err" role="alert">{usernameErr}</div>}
-                                {usernameMsg && <div className="banner-ok" role="status">{usernameMsg}</div>}
-                            </form>
+                        {isGuest ? (
+                            <GuestCtaBanner
+                                title={`Signed in as ${user.username} (Guest)`}
+                                body="Create a free account to choose a permanent username, secure your login with email & password, add friends, join online tables, and keep all your career medals."
+                                onCreateAccount={onCreateAccount ? () => { setActiveModal(null); onCreateAccount(); } : null}
+                            />
+                        ) : (
+                            <div className="lobby-account-grid">
+                                <form className="form-stack" onSubmit={handleSaveUsername}>
+                                    <span className="field-label">Change Username</span>
+                                    <div className="account-current-row">
+                                        <span className="muted-ink">Current</span>
+                                        <strong>{user.username}</strong>
+                                    </div>
+                                    <input
+                                        className="parchment-input"
+                                        placeholder="New username (3-24 chars)"
+                                        value={newUsername}
+                                        onChange={(e) => setNewUsername(e.target.value)}
+                                        required
+                                    />
+                                    <button type="submit" className="btn-amber full" disabled={usernameBusy}>
+                                        {usernameBusy ? 'Saving…' : 'Save Username'}
+                                    </button>
+                                    {usernameErr && <div className="banner-err" role="alert">{usernameErr}</div>}
+                                    {usernameMsg && <div className="banner-ok" role="status">{usernameMsg}</div>}
+                                </form>
 
-                            <div className="form-stack">
-                                <span className="field-label">Change Password</span>
-                                {pwdStep === 'form' ? (
-                                    <form className="form-stack" onSubmit={handleRequestPasswordCode}>
-                                        <PasswordInput
-                                            placeholder="New password (8+ chars)"
-                                            autoComplete="new-password"
-                                            value={newPassword}
-                                            onChange={(e) => setNewPassword(e.target.value)}
-                                        />
-                                        <PasswordInput
-                                            placeholder="Confirm new password"
-                                            autoComplete="new-password"
-                                            value={confirmPassword}
-                                            onChange={(e) => setConfirmPassword(e.target.value)}
-                                        />
-                                        <button type="submit" className="btn-amber full" disabled={pwdBusy}>
-                                            <KeyIcon size={15} />
-                                            <span>{pwdBusy ? 'Sending Code…' : 'Send Verification Code'}</span>
-                                        </button>
-                                    </form>
-                                ) : (
-                                    <form className="form-stack" onSubmit={handleConfirmPasswordChange}>
-                                        <p className="muted-ink" style={{ margin: 0, textAlign: 'center' }}>
-                                            Enter the 6-digit code sent to <strong>{user.email}</strong>.
-                                        </p>
-                                        <input
-                                            className="parchment-input otp-input"
-                                            placeholder="000000"
-                                            inputMode="numeric"
-                                            autoComplete="one-time-code"
-                                            maxLength={6}
-                                            value={pwdCode}
-                                            onChange={(e) => setPwdCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                                            required
-                                        />
-                                        <button type="submit" className="btn-amber full" disabled={pwdBusy || pwdCode.length < 6}>
-                                            {pwdBusy ? 'Updating…' : 'Confirm Password Change'}
-                                        </button>
-                                        <div className="spread">
-                                            <button type="button" className="wood-btn sm" disabled={pwdBusy} onClick={() => handleRequestPasswordCode(null)}>
-                                                Resend Code
+                                <div className="form-stack">
+                                    <span className="field-label">Change Password</span>
+                                    {pwdStep === 'form' ? (
+                                        <form className="form-stack" onSubmit={handleRequestPasswordCode}>
+                                            <PasswordInput
+                                                placeholder="New password (8+ chars)"
+                                                autoComplete="new-password"
+                                                value={newPassword}
+                                                onChange={(e) => setNewPassword(e.target.value)}
+                                            />
+                                            <PasswordInput
+                                                placeholder="Confirm new password"
+                                                autoComplete="new-password"
+                                                value={confirmPassword}
+                                                onChange={(e) => setConfirmPassword(e.target.value)}
+                                            />
+                                            <button type="submit" className="btn-amber full" disabled={pwdBusy}>
+                                                <KeyIcon size={15} />
+                                                <span>{pwdBusy ? 'Sending Code…' : 'Send Verification Code'}</span>
                                             </button>
-                                            <button type="button" className="wood-btn sm" disabled={pwdBusy} onClick={() => { setPwdStep('form'); setPwdErr(''); setPwdMsg(''); }}>
-                                                Back
+                                        </form>
+                                    ) : (
+                                        <form className="form-stack" onSubmit={handleConfirmPasswordChange}>
+                                            <p className="muted-ink" style={{ margin: 0, textAlign: 'center' }}>
+                                                Enter the 6-digit code sent to <strong>{user.email}</strong>.
+                                            </p>
+                                            <input
+                                                className="parchment-input otp-input"
+                                                placeholder="000000"
+                                                inputMode="numeric"
+                                                autoComplete="one-time-code"
+                                                maxLength={6}
+                                                value={pwdCode}
+                                                onChange={(e) => setPwdCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                                                required
+                                            />
+                                            <button type="submit" className="btn-amber full" disabled={pwdBusy || pwdCode.length < 6}>
+                                                {pwdBusy ? 'Updating…' : 'Confirm Password Change'}
                                             </button>
-                                        </div>
-                                    </form>
-                                )}
-                                {pwdErr && <div className="banner-err" role="alert">{pwdErr}</div>}
-                                {pwdMsg && <div className="banner-ok" role="status">{pwdMsg}</div>}
+                                            <div className="spread">
+                                                <button type="button" className="wood-btn sm" disabled={pwdBusy} onClick={() => handleRequestPasswordCode(null)}>
+                                                    Resend Code
+                                                </button>
+                                                <button type="button" className="wood-btn sm" disabled={pwdBusy} onClick={() => { setPwdStep('form'); setPwdErr(''); setPwdMsg(''); }}>
+                                                    Back
+                                                </button>
+                                            </div>
+                                        </form>
+                                    )}
+                                    {pwdErr && <div className="banner-err" role="alert">{pwdErr}</div>}
+                                    {pwdMsg && <div className="banner-ok" role="status">{pwdMsg}</div>}
+                                </div>
                             </div>
-                        </div>
+                        )}
                     </div>
                 </div>
             )}

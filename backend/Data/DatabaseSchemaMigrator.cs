@@ -34,6 +34,8 @@ public static class DatabaseSchemaMigrator
             await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "Users" ADD COLUMN "UsernameHash" TEXT NOT NULL DEFAULT '';""", ct);
         if (!userCols.Contains("SecurityStamp"))
             await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "Users" ADD COLUMN "SecurityStamp" TEXT NOT NULL DEFAULT '';""", ct);
+        if (!userCols.Contains("IsGuest"))
+            await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "Users" ADD COLUMN "IsGuest" INTEGER NOT NULL DEFAULT 0;""", ct);
         if (!userCols.Contains("CurrentWinStreak"))
             await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "Users" ADD COLUMN "CurrentWinStreak" INTEGER NOT NULL DEFAULT 0;""", ct);
         if (!userCols.Contains("BestWinStreak"))
@@ -111,6 +113,7 @@ public static class DatabaseSchemaMigrator
         await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "Users" ADD COLUMN IF NOT EXISTS "EmailHash" text NOT NULL DEFAULT '';""", ct);
         await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "Users" ADD COLUMN IF NOT EXISTS "UsernameHash" text NOT NULL DEFAULT '';""", ct);
         await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "Users" ADD COLUMN IF NOT EXISTS "SecurityStamp" text NOT NULL DEFAULT '';""", ct);
+        await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "Users" ADD COLUMN IF NOT EXISTS "IsGuest" boolean NOT NULL DEFAULT false;""", ct);
         await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "Users" ADD COLUMN IF NOT EXISTS "CurrentWinStreak" integer NOT NULL DEFAULT 0;""", ct);
         await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "Users" ADD COLUMN IF NOT EXISTS "BestWinStreak" integer NOT NULL DEFAULT 0;""", ct);
         await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "Users" ADD COLUMN IF NOT EXISTS "TotalVpEarned" integer NOT NULL DEFAULT 0;""", ct);

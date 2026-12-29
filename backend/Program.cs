@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Security.Cryptography;
@@ -18,6 +17,7 @@ using Npgsql;
 const string AuthCookieName = "hexsettlers_auth";
 const string CorsPolicyName = "FrontendCors";
 const int BcryptWorkFactor = 12;
+const string GuestRestrictedMessage = "Create a free account to use friends, multiplayer, and account settings.";
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -71,6 +71,7 @@ builder.Services.AddDbContext<AppDbContext>(o =>
 builder.Services.AddHttpClient();
 builder.Services.AddSingleton<IPiiCryptoService, PiiCryptoService>();
 builder.Services.AddSingleton<SecurityStampCache>();
+builder.Services.AddSingleton<LoginThrottleService>();
 builder.Services.AddScoped<IEmailService, EmailService>();
 builder.Services.AddSingleton<GameManager>();
 
@@ -156,6 +157,16 @@ builder.Services.AddRateLimiter(o =>
             {
                 PermitLimit = 10,
                 Window = TimeSpan.FromMinutes(5),
+                QueueLimit = 0,
+                AutoReplenishment = true
+            }));
+    o.AddPolicy("guest-auth", httpCtx =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            partitionKey: httpCtx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            factory: _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 10,
+                Window = TimeSpan.FromMinutes(15),
                 QueueLimit = 0,
                 AutoReplenishment = true
             }));
@@ -326,50 +337,29 @@ app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 
-var failedLoginTracker = new ConcurrentDictionary<string, Queue<DateTime>>();
-bool IsLoginLockedOut(string key)
+static bool IsGuestPrincipal(ClaimsPrincipal cp) =>
+    string.Equals(cp.FindFirstValue("guest"), "1", StringComparison.Ordinal);
+
+static string GenerateGuestUsername(int suffixLength = 4)
 {
-    var cutoff = DateTime.UtcNow.AddMinutes(-15);
-    if (!failedLoginTracker.TryGetValue(key, out var q)) return false;
-    lock (q)
-    {
-        while (q.Count > 0 && q.Peek() <= cutoff) q.Dequeue();
-        return q.Count >= 15;
-    }
+    const string alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+    var chars = new char[suffixLength];
+    for (int i = 0; i < suffixLength; i++)
+        chars[i] = alphabet[RandomNumberGenerator.GetInt32(alphabet.Length)];
+    return $"Guest-{new string(chars)}";
 }
-void RecordFailedLogin(string key)
-{
-    var now = DateTime.UtcNow;
-    var cutoff = now.AddMinutes(-15);
-    if (failedLoginTracker.Count > 5_000)
-    {
-        foreach (var kv in failedLoginTracker)
-        {
-            lock (kv.Value)
-            {
-                while (kv.Value.Count > 0 && kv.Value.Peek() <= cutoff) kv.Value.Dequeue();
-                if (kv.Value.Count == 0) failedLoginTracker.TryRemove(kv.Key, out _);
-            }
-        }
-    }
-    var q = failedLoginTracker.GetOrAdd(key, _ => new Queue<DateTime>());
-    lock (q)
-    {
-        while (q.Count > 0 && q.Peek() <= cutoff) q.Dequeue();
-        q.Enqueue(now);
-    }
-}
-void ClearFailedLogins(string key) => failedLoginTracker.TryRemove(key, out _);
 
 string CreateJwt(User user, IPiiCryptoService crypto)
 {
     var username = crypto.Decrypt(user.Username);
-    var claims = new[]
+    var claims = new List<Claim>
     {
-        new Claim(ClaimTypes.NameIdentifier, user.Id.ToString()),
-        new Claim(ClaimTypes.Name, username),
-        new Claim("sst", user.SecurityStamp ?? "")
+        new(ClaimTypes.NameIdentifier, user.Id.ToString()),
+        new(ClaimTypes.Name, username),
+        new("sst", user.SecurityStamp ?? "")
     };
+    if (user.IsGuest)
+        claims.Add(new Claim("guest", "1"));
     var hours = builder.Configuration.GetValue<int>("Jwt:ExpiryHours", 72);
     var token = new JwtSecurityToken(
         issuer: builder.Configuration["Jwt:Issuer"],
@@ -386,7 +376,8 @@ object ToUserDto(User user, IPiiCryptoService crypto) => new
     Username = crypto.Decrypt(user.Username),
     Email = crypto.Decrypt(user.Email),
     user.Wins,
-    user.GamesPlayed
+    user.GamesPlayed,
+    user.IsGuest
 };
 
 CookieOptions BuildAuthCookieOptions(HttpContext httpCtx, TimeSpan? maxAge)
@@ -636,7 +627,7 @@ app.MapPost("/api/auth/verify", async (VerifyReq req, HttpContext httpCtx, AppDb
     });
 }).RequireRateLimiting("auth-attempt");
 
-app.MapPost("/api/auth/login", async (LoginReq req, HttpContext httpCtx, AppDbContext db, IPiiCryptoService crypto) =>
+app.MapPost("/api/auth/login", async (LoginReq req, HttpContext httpCtx, AppDbContext db, IPiiCryptoService crypto, LoginThrottleService loginThrottle) =>
 {
     var identifier = (req.Identifier ?? "").Trim().ToLowerInvariant();
     if (string.IsNullOrEmpty(identifier) || string.IsNullOrEmpty(req.Password))
@@ -646,26 +637,64 @@ app.MapPost("/api/auth/login", async (LoginReq req, HttpContext httpCtx, AppDbCo
 
     var emailHash = crypto.ComputeEmailHash(identifier);
     var usernameHash = crypto.ComputeUsernameHash(identifier);
-    if (IsLoginLockedOut(emailHash) || IsLoginLockedOut(usernameHash))
+    bool emailLocked = loginThrottle.IsLockedOut(emailHash, out var retry1);
+    bool usernameLocked = loginThrottle.IsLockedOut(usernameHash, out var retry2);
+    if (emailLocked || usernameLocked)
+    {
+        int retry = Math.Max(retry1, retry2);
+        httpCtx.Response.Headers.RetryAfter = retry.ToString();
         return Results.Json(
-            new { error = "Too many failed login attempts for this account. Please wait 15 minutes or reset your password." },
+            new
+            {
+                error = $"Too many failed login attempts (5 max). Try again in {Math.Max(1, (int)Math.Ceiling(retry / 60.0))} minute(s) or reset your password.",
+                retryAfterSeconds = retry
+            },
             statusCode: StatusCodes.Status429TooManyRequests);
+    }
 
     var user = await db.Users.FirstOrDefaultAsync(u =>
         u.EmailHash == emailHash || u.UsernameHash == usernameHash);
-    if (user == null || !BCrypt.Net.BCrypt.Verify(req.Password, user.PasswordHash))
+    if (user == null || user.IsGuest || !BCrypt.Net.BCrypt.Verify(req.Password, user.PasswordHash))
     {
-        RecordFailedLogin(emailHash);
-        RecordFailedLogin(usernameHash);
+        var throttleKeys = new HashSet<string>(StringComparer.Ordinal) { emailHash, usernameHash };
+        if (user != null)
+        {
+            if (!string.IsNullOrEmpty(user.EmailHash)) throttleKeys.Add(user.EmailHash);
+            if (!string.IsNullOrEmpty(user.UsernameHash)) throttleKeys.Add(user.UsernameHash);
+        }
+
+        int minRemaining = LoginThrottleService.MaxFailedAttempts;
+        int maxRetry = 0;
+        foreach (var key in throttleKeys)
+        {
+            int remaining = loginThrottle.RecordFailure(key);
+            if (remaining < minRemaining) minRemaining = remaining;
+            if (remaining == 0 && loginThrottle.IsLockedOut(key, out var keyRetry) && keyRetry > maxRetry)
+                maxRetry = keyRetry;
+        }
+
+        if (minRemaining == 0)
+        {
+            int retry = maxRetry > 0 ? maxRetry : (int)LoginThrottleService.LockoutWindow.TotalSeconds;
+            httpCtx.Response.Headers.RetryAfter = retry.ToString();
+            return Results.Json(
+                new
+                {
+                    error = $"Too many failed login attempts (5 max). Try again in {Math.Max(1, (int)Math.Ceiling(retry / 60.0))} minute(s) or reset your password.",
+                    retryAfterSeconds = retry
+                },
+                statusCode: StatusCodes.Status429TooManyRequests);
+        }
+
         return Results.Json(
             new { error = "Invalid username, email, or password." },
             statusCode: StatusCodes.Status401Unauthorized);
     }
 
-    ClearFailedLogins(emailHash);
-    ClearFailedLogins(usernameHash);
-    ClearFailedLogins(user.EmailHash);
-    ClearFailedLogins(user.UsernameHash);
+    loginThrottle.Clear(emailHash);
+    loginThrottle.Clear(usernameHash);
+    loginThrottle.Clear(user.EmailHash);
+    loginThrottle.Clear(user.UsernameHash);
 
     var token = CreateJwt(user, crypto);
     SetAuthCookie(httpCtx, token);
@@ -675,6 +704,102 @@ app.MapPost("/api/auth/login", async (LoginReq req, HttpContext httpCtx, AppDbCo
         user = ToUserDto(user, crypto)
     });
 }).RequireRateLimiting("auth-attempt");
+
+app.MapPost("/api/auth/guest", async (
+    HttpContext httpCtx,
+    AppDbContext db,
+    IPiiCryptoService crypto,
+    SecurityStampCache stampCache,
+    GameManager gm) =>
+{
+    try
+    {
+        var staleCutoff = DateTime.UtcNow.AddHours(-24);
+        var staleGuests = await db.Users
+            .Where(u => u.IsGuest && u.CreatedAtUtc < staleCutoff)
+            .Take(50)
+            .ToListAsync();
+        if (staleGuests.Count > 0)
+        {
+            var purgeable = staleGuests.Where(u => !gm.HasActiveGame(u.Id) && !gm.IsOnline(u.Id)).ToList();
+            if (purgeable.Count > 0)
+            {
+                var purgeIds = purgeable.Select(u => u.Id).ToList();
+                var strayFriendships = await db.Friendships
+                    .Where(f => purgeIds.Contains(f.RequesterId) || purgeIds.Contains(f.AddresseeId))
+                    .ToListAsync();
+                if (strayFriendships.Count > 0)
+                    db.Friendships.RemoveRange(strayFriendships);
+                db.Users.RemoveRange(purgeable);
+                await db.SaveChangesAsync();
+                foreach (var uid in purgeIds)
+                    stampCache.Invalidate(uid);
+            }
+        }
+    }
+    catch (Exception ex)
+    {
+        app.Logger.LogWarning(ex, "Opportunistic stale guest cleanup failed.");
+        db.ChangeTracker.Clear();
+    }
+
+    var randomPassword = Convert.ToBase64String(RandomNumberGenerator.GetBytes(24));
+    var passwordHash = BCrypt.Net.BCrypt.HashPassword(randomPassword, workFactor: 4);
+
+    User? createdUser = null;
+    for (int saveAttempt = 0; saveAttempt < 3; saveAttempt++)
+    {
+        string guestUsername = GenerateGuestUsername(4);
+        string guestUsernameHash = crypto.ComputeUsernameHash(guestUsername);
+        for (int nameAttempt = 0; nameAttempt < 10; nameAttempt++)
+        {
+            bool taken = await db.Users.AnyAsync(u => u.UsernameHash == guestUsernameHash) ||
+                         await db.PendingRegistrations.AnyAsync(p => p.UsernameHash == guestUsernameHash);
+            if (!taken)
+                break;
+            guestUsername = GenerateGuestUsername(nameAttempt >= 8 ? 6 : 4);
+            guestUsernameHash = crypto.ComputeUsernameHash(guestUsername);
+        }
+
+        var guestEmail = $"guest-{Guid.NewGuid():N}@guest.local";
+        var guestEmailHash = crypto.ComputeEmailHash(guestEmail);
+        var candidate = new User
+        {
+            Email = crypto.Encrypt(guestEmail),
+            EmailHash = guestEmailHash,
+            Username = crypto.Encrypt(guestUsername),
+            UsernameHash = guestUsernameHash,
+            PasswordHash = passwordHash,
+            SecurityStamp = Guid.NewGuid().ToString("N"),
+            IsGuest = true
+        };
+        db.Users.Add(candidate);
+        try
+        {
+            await db.SaveChangesAsync();
+            createdUser = candidate;
+            break;
+        }
+        catch (DbUpdateException)
+        {
+            db.Entry(candidate).State = EntityState.Detached;
+        }
+    }
+
+    if (createdUser == null)
+        return Results.Json(
+            new { error = "Could not create guest session. Please try again." },
+            statusCode: StatusCodes.Status503ServiceUnavailable);
+
+    stampCache.Set(createdUser.Id, createdUser.SecurityStamp);
+    var token = CreateJwt(createdUser, crypto);
+    SetAuthCookie(httpCtx, token);
+    return Results.Ok(new
+    {
+        token,
+        user = ToUserDto(createdUser, crypto)
+    });
+}).RequireRateLimiting("guest-auth");
 
 app.MapPost("/api/auth/forgot-password", async (ForgotPasswordReq req, AppDbContext db, IEmailService mail, IPiiCryptoService crypto) =>
 {
@@ -690,7 +815,7 @@ app.MapPost("/api/auth/forgot-password", async (ForgotPasswordReq req, AppDbCont
     var user = await db.Users.FirstOrDefaultAsync(u =>
         u.EmailHash == emailHash || u.UsernameHash == usernameHash);
 
-    if (user == null)
+    if (user == null || user.IsGuest)
         return Results.Ok(new { message = genericMessage + devSuffix });
 
     var now = DateTime.UtcNow;
@@ -756,7 +881,7 @@ app.MapPost("/api/auth/forgot-password", async (ForgotPasswordReq req, AppDbCont
     return Results.Ok(new { message = genericMessage + devSuffix });
 }).RequireRateLimiting("auth-otp");
 
-app.MapPost("/api/auth/reset-password", async (ResetPasswordReq req, HttpContext httpCtx, AppDbContext db, IPiiCryptoService crypto, SecurityStampCache stampCache, GameManager gm) =>
+app.MapPost("/api/auth/reset-password", async (ResetPasswordReq req, HttpContext httpCtx, AppDbContext db, IPiiCryptoService crypto, SecurityStampCache stampCache, GameManager gm, LoginThrottleService loginThrottle) =>
 {
     var identifier = (req.Identifier ?? "").Trim().ToLowerInvariant();
     var code = (req.Code ?? "").Trim();
@@ -771,7 +896,7 @@ app.MapPost("/api/auth/reset-password", async (ResetPasswordReq req, HttpContext
     var usernameHash = crypto.ComputeUsernameHash(identifier);
     var user = await db.Users.FirstOrDefaultAsync(u =>
         u.EmailHash == emailHash || u.UsernameHash == usernameHash);
-    if (user == null)
+    if (user == null || user.IsGuest)
         return Results.BadRequest(new { error = "Invalid or expired reset code." });
 
     var resetReq = await db.PasswordResetRequests.FirstOrDefaultAsync(r => r.UserId == user.Id);
@@ -804,8 +929,10 @@ app.MapPost("/api/auth/reset-password", async (ResetPasswordReq req, HttpContext
 
     stampCache.Set(user.Id, user.SecurityStamp);
     gm.RevokeStaleSessions(user.Id, user.SecurityStamp);
-    ClearFailedLogins(user.EmailHash);
-    ClearFailedLogins(user.UsernameHash);
+    loginThrottle.Clear(emailHash);
+    loginThrottle.Clear(usernameHash);
+    loginThrottle.Clear(user.EmailHash);
+    loginThrottle.Clear(user.UsernameHash);
 
     var token = CreateJwt(user, crypto);
     SetAuthCookie(httpCtx, token);
@@ -852,6 +979,9 @@ app.MapPost("/api/auth/change-username", async (
     GameManager gm,
     IPiiCryptoService crypto) =>
 {
+    if (IsGuestPrincipal(cp))
+        return Results.Json(new { error = GuestRestrictedMessage }, statusCode: StatusCodes.Status403Forbidden);
+
     var newUsername = (req.NewUsername ?? "").Trim();
     if (newUsername.Length < 3 || newUsername.Length > 24)
         return Results.BadRequest(new { error = "Username must be between 3 and 24 characters." });
@@ -860,6 +990,8 @@ app.MapPost("/api/auth/change-username", async (
     var user = await db.Users.FindAsync(id);
     if (user == null)
         return Results.Json(new { error = "Session is no longer valid." }, statusCode: StatusCodes.Status401Unauthorized);
+    if (user.IsGuest)
+        return Results.Json(new { error = GuestRestrictedMessage }, statusCode: StatusCodes.Status403Forbidden);
 
     var tokenStamp = cp.FindFirstValue("sst");
     if (!string.IsNullOrEmpty(tokenStamp) &&
@@ -909,10 +1041,15 @@ app.MapPost("/api/auth/change-password/request", async (
     IEmailService mail,
     IPiiCryptoService crypto) =>
 {
+    if (IsGuestPrincipal(cp))
+        return Results.Json(new { error = GuestRestrictedMessage }, statusCode: StatusCodes.Status403Forbidden);
+
     int id = int.Parse(cp.FindFirstValue(ClaimTypes.NameIdentifier)!);
     var user = await db.Users.FindAsync(id);
     if (user == null)
         return Results.Json(new { error = "Session is no longer valid." }, statusCode: StatusCodes.Status401Unauthorized);
+    if (user.IsGuest)
+        return Results.Json(new { error = GuestRestrictedMessage }, statusCode: StatusCodes.Status403Forbidden);
 
     var tokenStamp = cp.FindFirstValue("sst");
     if (!string.IsNullOrEmpty(tokenStamp) &&
@@ -992,6 +1129,9 @@ app.MapPost("/api/auth/change-password/confirm", async (
     SecurityStampCache stampCache,
     GameManager gm) =>
 {
+    if (IsGuestPrincipal(cp))
+        return Results.Json(new { error = GuestRestrictedMessage }, statusCode: StatusCodes.Status403Forbidden);
+
     var code = (req.Code ?? "").Trim();
     var newPassword = req.NewPassword ?? "";
     var confirmPassword = req.ConfirmPassword ?? "";
@@ -1007,6 +1147,8 @@ app.MapPost("/api/auth/change-password/confirm", async (
     var user = await db.Users.FindAsync(id);
     if (user == null)
         return Results.Json(new { error = "Session is no longer valid." }, statusCode: StatusCodes.Status401Unauthorized);
+    if (user.IsGuest)
+        return Results.Json(new { error = GuestRestrictedMessage }, statusCode: StatusCodes.Status403Forbidden);
 
     var tokenStamp = cp.FindFirstValue("sst");
     if (!string.IsNullOrEmpty(tokenStamp) &&
@@ -1057,6 +1199,16 @@ app.MapPost("/api/auth/change-password/confirm", async (
 // --- FRIENDS ENDPOINTS ---
 app.MapGet("/api/friends", async (ClaimsPrincipal cp, AppDbContext db, GameManager gm, IPiiCryptoService crypto) =>
 {
+    if (IsGuestPrincipal(cp))
+    {
+        return Results.Ok(new
+        {
+            friends = Array.Empty<object>(),
+            incoming = Array.Empty<object>(),
+            outgoing = Array.Empty<object>()
+        });
+    }
+
     int myId = int.Parse(cp.FindFirstValue(ClaimTypes.NameIdentifier)!);
     var rows = await db.Friendships
         .Where(f => f.RequesterId == myId || f.AddresseeId == myId)
@@ -1080,7 +1232,14 @@ app.MapGet("/api/friends", async (ClaimsPrincipal cp, AppDbContext db, GameManag
 
 app.MapPost("/api/friends/request", async (FriendReq req, ClaimsPrincipal cp, AppDbContext db, GameManager gm, IPiiCryptoService crypto) =>
 {
+    if (IsGuestPrincipal(cp))
+        return Results.Json(new { error = GuestRestrictedMessage }, statusCode: StatusCodes.Status403Forbidden);
+
     int myId = int.Parse(cp.FindFirstValue(ClaimTypes.NameIdentifier)!);
+    var meIsGuest = await db.Users.AsNoTracking().Where(u => u.Id == myId).Select(u => u.IsGuest).FirstOrDefaultAsync();
+    if (meIsGuest)
+        return Results.Json(new { error = GuestRestrictedMessage }, statusCode: StatusCodes.Status403Forbidden);
+
     if (!gm.CheckUserRateLimit(myId, "friend-req", 10, TimeSpan.FromMinutes(10)))
         return Results.Json(new { error = "Too many friend requests sent. Please wait a few minutes." }, statusCode: StatusCodes.Status429TooManyRequests);
     var targetStr = (req.Identifier ?? "").Trim().ToLowerInvariant();
@@ -1089,7 +1248,7 @@ app.MapPost("/api/friends/request", async (FriendReq req, ClaimsPrincipal cp, Ap
     var emailHash = crypto.ComputeEmailHash(targetStr);
     var usernameHash = crypto.ComputeUsernameHash(targetStr);
     var target = await db.Users.FirstOrDefaultAsync(u => u.EmailHash == emailHash || u.UsernameHash == usernameHash);
-    if (target == null) return Results.NotFound(new { error = "Player not found." });
+    if (target == null || target.IsGuest) return Results.NotFound(new { error = "Player not found." });
     if (target.Id == myId) return Results.BadRequest(new { error = "Cannot add yourself." });
 
     bool exists = await db.Friendships.AnyAsync(f =>
@@ -1113,6 +1272,9 @@ app.MapPost("/api/friends/request", async (FriendReq req, ClaimsPrincipal cp, Ap
 
 app.MapPost("/api/friends/{id:int}/accept", async (int id, ClaimsPrincipal cp, AppDbContext db, GameManager gm) =>
 {
+    if (IsGuestPrincipal(cp))
+        return Results.Json(new { error = GuestRestrictedMessage }, statusCode: StatusCodes.Status403Forbidden);
+
     int myId = int.Parse(cp.FindFirstValue(ClaimTypes.NameIdentifier)!);
     var f = await db.Friendships.FirstOrDefaultAsync(x => x.Id == id && x.AddresseeId == myId && x.Status == FriendshipStatus.Pending);
     if (f == null) return Results.NotFound();
@@ -1124,6 +1286,9 @@ app.MapPost("/api/friends/{id:int}/accept", async (int id, ClaimsPrincipal cp, A
 
 app.MapDelete("/api/friends/{id:int}", async (int id, ClaimsPrincipal cp, AppDbContext db, GameManager gm) =>
 {
+    if (IsGuestPrincipal(cp))
+        return Results.Json(new { error = GuestRestrictedMessage }, statusCode: StatusCodes.Status403Forbidden);
+
     int myId = int.Parse(cp.FindFirstValue(ClaimTypes.NameIdentifier)!);
     var f = await db.Friendships.FirstOrDefaultAsync(x => x.Id == id && (x.RequesterId == myId || x.AddresseeId == myId));
     if (f == null) return Results.NotFound();

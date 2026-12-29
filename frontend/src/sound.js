@@ -1,8 +1,16 @@
 const MUTE_KEY = 'hexsettlers_muted';
+const AMBIENCE_KEY = 'hexsettlers_ambience';
+const HARBOR_PENTATONIC = [261.63, 293.66, 329.63, 392.0, 440.0, 523.25, 587.33, 659.25];
 
 let audioCtx = null;
 let mutedCache = null;
+let ambienceCache = null;
 let noiseBufferCache = null;
+let oceanNoiseBufferCache = null;
+let ambienceNodes = null;
+let ambienceChimeTimer = null;
+let ambienceSessionId = 0;
+let lastChimeIndex = -1;
 
 function getCtx() {
     if (typeof window === 'undefined') return null;
@@ -35,6 +43,263 @@ function getNoiseBuffer(ctx) {
     return buffer;
 }
 
+// Seamless ~6s pink-brown ocean surf buffer (crossfaded endpoints so looping is click-free)
+function getOceanNoiseBuffer(ctx) {
+    if (oceanNoiseBufferCache && oceanNoiseBufferCache.sampleRate === ctx.sampleRate) {
+        return oceanNoiseBufferCache;
+    }
+    const sr = ctx.sampleRate;
+    const length = Math.floor(sr * 6);
+    const buffer = ctx.createBuffer(1, length, sr);
+    const data = buffer.getChannelData(0);
+
+    let b0 = 0;
+    let b1 = 0;
+    let b2 = 0;
+    let b3 = 0;
+    let b4 = 0;
+    let b5 = 0;
+    let b6 = 0;
+    let brown = 0;
+
+    for (let i = 0; i < length; i++) {
+        const white = Math.random() * 2 - 1;
+        b0 = 0.99886 * b0 + white * 0.0555179;
+        b1 = 0.99332 * b1 + white * 0.0750759;
+        b2 = 0.96900 * b2 + white * 0.1538520;
+        b3 = 0.86650 * b3 + white * 0.3104856;
+        b4 = 0.55000 * b4 + white * 0.5329522;
+        b5 = -0.7616 * b5 - white * 0.0168980;
+        const pink = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.095;
+        b6 = white * 0.115926;
+
+        brown = (brown + 0.02 * white) / 1.02;
+        data[i] = Math.max(-1, Math.min(1, pink * 0.58 + brown * 1.65));
+    }
+
+    // Crossfade final 0.25s into start for a seamless loop
+    const fadeSamples = Math.min(Math.floor(sr * 0.25), Math.floor(length / 4));
+    for (let i = 0; i < fadeSamples; i++) {
+        const t = i / fadeSamples;
+        const tailIdx = length - fadeSamples + i;
+        data[i] = data[i] * t + data[tailIdx] * (1 - t);
+    }
+
+    oceanNoiseBufferCache = buffer;
+    return buffer;
+}
+
+function playHarborChimeNote(ctx, dest, freq, gainPeak, delay = 0) {
+    try {
+        const now = ctx.currentTime + delay;
+        const duration = 2.3 + Math.random() * 0.7;
+
+        const filter = ctx.createBiquadFilter();
+        filter.type = 'lowpass';
+        filter.frequency.setValueAtTime(1250, now);
+        filter.Q.setValueAtTime(0.7, now);
+
+        const env = ctx.createGain();
+        env.gain.setValueAtTime(0.0001, now);
+        env.gain.linearRampToValueAtTime(gainPeak, now + 0.045);
+        env.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+
+        const osc = ctx.createOscillator();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, now);
+
+        const shimmer = ctx.createOscillator();
+        shimmer.type = 'triangle';
+        shimmer.frequency.setValueAtTime(freq * 2, now);
+        const shimmerGain = ctx.createGain();
+        shimmerGain.gain.setValueAtTime(0.22, now);
+
+        osc.connect(filter);
+        shimmer.connect(shimmerGain);
+        shimmerGain.connect(filter);
+        filter.connect(env);
+        env.connect(dest);
+
+        osc.start(now);
+        shimmer.start(now);
+        osc.stop(now + duration + 0.05);
+        shimmer.stop(now + duration + 0.05);
+    } catch { /* ignore audio errors */ }
+}
+
+function scheduleNextHarborChime(sessionId, first = false) {
+    if (ambienceChimeTimer) {
+        clearTimeout(ambienceChimeTimer);
+        ambienceChimeTimer = null;
+    }
+    const waitMs = first
+        ? 2200 + Math.random() * 1600
+        : 5200 + Math.random() * 4400;
+
+    ambienceChimeTimer = setTimeout(() => {
+        ambienceChimeTimer = null;
+        if (sessionId !== ambienceSessionId || !ambienceNodes || isMuted() || !isAmbienceOn()) {
+            return;
+        }
+        const hidden = typeof document !== 'undefined' && document.visibilityState === 'hidden';
+        if (!hidden && ambienceNodes.ctx && ambienceNodes.ctx.state === 'running') {
+            let idx = Math.floor(Math.random() * HARBOR_PENTATONIC.length);
+            if (idx === lastChimeIndex) {
+                idx = (idx + 2) % HARBOR_PENTATONIC.length;
+            }
+            lastChimeIndex = idx;
+            const freq = HARBOR_PENTATONIC[idx];
+            playHarborChimeNote(ambienceNodes.ctx, ambienceNodes.masterGain, freq, 0.02 + Math.random() * 0.008, 0);
+
+            // Occasional gentle 2-note harp interval
+            if (Math.random() < 0.36) {
+                const secondIdx = (idx + 2) % HARBOR_PENTATONIC.length;
+                playHarborChimeNote(ambienceNodes.ctx, ambienceNodes.masterGain, HARBOR_PENTATONIC[secondIdx], 0.013, 0.38);
+            }
+        }
+        scheduleNextHarborChime(sessionId, false);
+    }, waitMs);
+}
+
+function stopAmbienceGraph() {
+    ambienceSessionId += 1;
+    if (ambienceChimeTimer) {
+        clearTimeout(ambienceChimeTimer);
+        ambienceChimeTimer = null;
+    }
+    const nodes = ambienceNodes;
+    ambienceNodes = null;
+    if (!nodes) return;
+
+    try {
+        const { ctx, masterGain, waveSrc, lfo, allNodes } = nodes;
+        const now = ctx.currentTime;
+        masterGain.gain.cancelScheduledValues(now);
+        masterGain.gain.setValueAtTime(Math.max(0.0001, masterGain.gain.value), now);
+        masterGain.gain.linearRampToValueAtTime(0.0001, now + 0.28);
+        setTimeout(() => {
+            try { waveSrc.stop(); } catch { /* ignore */ }
+            try { lfo.stop(); } catch { /* ignore */ }
+            allNodes.forEach((n) => {
+                try { n.disconnect(); } catch { /* ignore */ }
+            });
+        }, 340);
+    } catch { /* ignore */ }
+}
+
+function startAmbienceGraph() {
+    if (isMuted() || !isAmbienceOn()) return;
+    if (ambienceNodes) return;
+
+    const ctx = getCtx();
+    if (!ctx) return;
+
+    try {
+        const now = ctx.currentTime;
+        const sessionId = ++ambienceSessionId;
+
+        const masterGain = ctx.createGain();
+        masterGain.gain.setValueAtTime(0.0001, now);
+        masterGain.gain.linearRampToValueAtTime(1.0, now + 0.85);
+        masterGain.connect(ctx.destination);
+
+        // Low-pass filtered pink/brown noise ocean waves swelling on a ~7s LFO cycle
+        const waveSrc = ctx.createBufferSource();
+        waveSrc.buffer = getOceanNoiseBuffer(ctx);
+        waveSrc.loop = true;
+
+        const waveFilter = ctx.createBiquadFilter();
+        waveFilter.type = 'lowpass';
+        waveFilter.frequency.setValueAtTime(310, now);
+        waveFilter.Q.setValueAtTime(0.65, now);
+
+        const waveGain = ctx.createGain();
+        waveGain.gain.setValueAtTime(0.026, now);
+
+        const lfo = ctx.createOscillator();
+        lfo.type = 'sine';
+        lfo.frequency.setValueAtTime(1 / 7, now);
+
+        const lfoFilterGain = ctx.createGain();
+        lfoFilterGain.gain.setValueAtTime(175, now);
+
+        const lfoAmpGain = ctx.createGain();
+        lfoAmpGain.gain.setValueAtTime(0.011, now);
+
+        waveSrc.connect(waveFilter);
+        waveFilter.connect(waveGain);
+        waveGain.connect(masterGain);
+
+        lfo.connect(lfoFilterGain);
+        lfoFilterGain.connect(waveFilter.frequency);
+
+        lfo.connect(lfoAmpGain);
+        lfoAmpGain.connect(waveGain.gain);
+
+        waveSrc.start(now);
+        lfo.start(now);
+
+        ambienceNodes = {
+            ctx,
+            masterGain,
+            waveSrc,
+            lfo,
+            allNodes: [waveSrc, waveFilter, waveGain, lfo, lfoFilterGain, lfoAmpGain, masterGain]
+        };
+
+        scheduleNextHarborChime(sessionId, true);
+    } catch {
+        ambienceNodes = null;
+    }
+}
+
+function attachAmbienceAutoResume() {
+    if (typeof window === 'undefined') return;
+    const resumeIfEnabled = () => {
+        if (isAmbienceOn() && !isMuted() && !ambienceNodes) {
+            startAmbienceGraph();
+        }
+        window.removeEventListener('pointerdown', resumeIfEnabled);
+        window.removeEventListener('keydown', resumeIfEnabled);
+    };
+    window.addEventListener('pointerdown', resumeIfEnabled, { passive: true });
+    window.addEventListener('keydown', resumeIfEnabled, { passive: true });
+}
+attachAmbienceAutoResume();
+
+export function isAmbienceOn() {
+    if (ambienceCache !== null) return ambienceCache;
+    try {
+        ambienceCache = window.localStorage.getItem(AMBIENCE_KEY) === '1';
+    } catch {
+        ambienceCache = false;
+    }
+    return ambienceCache;
+}
+
+export function setAmbience(val) {
+    ambienceCache = Boolean(val);
+    try {
+        window.localStorage.setItem(AMBIENCE_KEY, ambienceCache ? '1' : '0');
+    } catch { /* ignore */ }
+
+    if (ambienceCache && !isMuted()) {
+        startAmbienceGraph();
+    } else {
+        stopAmbienceGraph();
+    }
+
+    if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('hexsettlers-ambience-change', { detail: ambienceCache }));
+    }
+}
+
+export function toggleAmbience() {
+    const next = !isAmbienceOn();
+    setAmbience(next);
+    return next;
+}
+
 export function isMuted() {
     if (mutedCache !== null) return mutedCache;
     try {
@@ -50,6 +315,12 @@ export function setMuted(val) {
     try {
         window.localStorage.setItem(MUTE_KEY, mutedCache ? '1' : '0');
     } catch { /* ignore */ }
+
+    if (mutedCache) {
+        stopAmbienceGraph();
+    } else if (isAmbienceOn()) {
+        startAmbienceGraph();
+    }
 }
 
 export function toggleMute() {

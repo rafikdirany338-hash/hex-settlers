@@ -1,0 +1,277 @@
+/* ===== TACTILE PARCHMENT PAPER-GRAIN, OILED-WOOD SHEEN & MEDALLION ART POLISH ===== */
+
+:root {
+    /* Fine hand-made rag parchment grain (warm sepia fiber, ~4.5% mean alpha) */
+    --tex-parchment-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220' viewBox='0 0 220 220'%3E%3Cfilter id='p'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='0 0 0 0 0.36 0 0 0 0 0.25 0 0 0 0 0.14 0.095 0 0 0 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23p)'/%3E%3C/svg%3E");
+    --tex-linen-h: repeating-linear-gradient(
+        0deg,
+        rgba(122, 88, 46, 0.022) 0px,
+        rgba(122, 88, 46, 0.022) 1px,
+        transparent 1px,
+        transparent 6px
+    );
+    --tex-linen-v: repeating-linear-gradient(
+        90deg,
+        rgba(122, 88, 46, 0.018) 0px,
+        rgba(122, 88, 46, 0.018) 1px,
+        transparent 1px,
+        transparent 6px
+    );
+    --tex-parchment-edge: radial-gradient(
+        ellipse at 50% 0%,
+        rgba(255, 252, 240, 0.38) 0%,
+        rgba(255, 252, 240, 0) 58%,
+        rgba(120, 82, 34, 0.06) 100%
+    );
+
+    /* Horizontal oiled walnut wood grain for dark HUD bars */
+    --tex-wood-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='320' height='120' viewBox='0 0 320 120'%3E%3Cfilter id='w'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.014 0.19' numOctaves='3' seed='7' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='0 0 0 0 0.74 0 0 0 0 0.54 0 0 0 0 0.30 0.088 0 0 0 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23w)'/%3E%3C/svg%3E");
+    --tex-wood-sheen: linear-gradient(
+        180deg,
+        rgba(242, 207, 112, 0.08) 0%,
+        rgba(255, 246, 224, 0.025) 18%,
+        rgba(0, 0, 0, 0) 52%,
+        rgba(0, 0, 0, 0.18) 100%
+    );
+    --tex-wood-dock-sheen: linear-gradient(
+        180deg,
+        rgba(242, 207, 112, 0.1) 0%,
+        rgba(255, 244, 214, 0.025) 14%,
+        rgba(0, 0, 0, 0) 48%,
+        rgba(0, 0, 0, 0.22) 100%
+    );
+    --tex-wood-highlight: inset 0 1px 0 rgba(242, 207, 112, 0.14);
+}
+
+:root[data-theme="dark"] {
+    /* Subtle slate-parchment micro-grain (~2.7% mean alpha) preserving crisp contrast */
+    --tex-parchment-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220' viewBox='0 0 220 220'%3E%3Cfilter id='pd'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='0 0 0 0 0.78 0 0 0 0 0.71 0 0 0 0 0.56 0.055 0 0 0 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23pd)'/%3E%3C/svg%3E");
+    --tex-linen-h: repeating-linear-gradient(
+        0deg,
+        rgba(242, 207, 112, 0.018) 0px,
+        rgba(242, 207, 112, 0.018) 1px,
+        transparent 1px,
+        transparent 6px
+    );
+    --tex-linen-v: repeating-linear-gradient(
+        90deg,
+        rgba(255, 255, 255, 0.012) 0px,
+        rgba(255, 255, 255, 0.012) 1px,
+        transparent 1px,
+        transparent 6px
+    );
+    --tex-parchment-edge: radial-gradient(
+        ellipse at 50% 0%,
+        rgba(242, 207, 112, 0.055) 0%,
+        rgba(242, 207, 112, 0) 56%,
+        rgba(0, 0, 0, 0.14) 100%
+    );
+
+    --tex-wood-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='320' height='120' viewBox='0 0 320 120'%3E%3Cfilter id='wd'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.014 0.19' numOctaves='3' seed='7' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='0 0 0 0 0.68 0 0 0 0 0.52 0 0 0 0 0.32 0.068 0 0 0 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23wd)'/%3E%3C/svg%3E");
+    --tex-wood-sheen: linear-gradient(
+        180deg,
+        rgba(242, 207, 112, 0.065) 0%,
+        rgba(200, 220, 240, 0.02) 16%,
+        rgba(0, 0, 0, 0) 50%,
+        rgba(0, 0, 0, 0.24) 100%
+    );
+    --tex-wood-dock-sheen: linear-gradient(
+        180deg,
+        rgba(242, 207, 112, 0.085) 0%,
+        rgba(200, 220, 240, 0.02) 14%,
+        rgba(0, 0, 0, 0) 48%,
+        rgba(0, 0, 0, 0.28) 100%
+    );
+    --tex-wood-highlight: inset 0 1px 0 rgba(242, 207, 112, 0.12);
+}
+
+@media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+        --tex-parchment-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220' viewBox='0 0 220 220'%3E%3Cfilter id='pd'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='0 0 0 0 0.78 0 0 0 0 0.71 0 0 0 0 0.56 0.055 0 0 0 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23pd)'/%3E%3C/svg%3E");
+        --tex-linen-h: repeating-linear-gradient(
+            0deg,
+            rgba(242, 207, 112, 0.018) 0px,
+            rgba(242, 207, 112, 0.018) 1px,
+            transparent 1px,
+            transparent 6px
+        );
+        --tex-linen-v: repeating-linear-gradient(
+            90deg,
+            rgba(255, 255, 255, 0.012) 0px,
+            rgba(255, 255, 255, 0.012) 1px,
+            transparent 1px,
+            transparent 6px
+        );
+        --tex-parchment-edge: radial-gradient(
+            ellipse at 50% 0%,
+            rgba(242, 207, 112, 0.055) 0%,
+            rgba(242, 207, 112, 0) 56%,
+            rgba(0, 0, 0, 0.14) 100%
+        );
+
+        --tex-wood-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='320' height='120' viewBox='0 0 320 120'%3E%3Cfilter id='wd'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.014 0.19' numOctaves='3' seed='7' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='0 0 0 0 0.68 0 0 0 0 0.52 0 0 0 0 0.32 0.068 0 0 0 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23wd)'/%3E%3C/svg%3E");
+        --tex-wood-sheen: linear-gradient(
+            180deg,
+            rgba(242, 207, 112, 0.065) 0%,
+            rgba(200, 220, 240, 0.02) 16%,
+            rgba(0, 0, 0, 0) 50%,
+            rgba(0, 0, 0, 0.24) 100%
+        );
+        --tex-wood-dock-sheen: linear-gradient(
+            180deg,
+            rgba(242, 207, 112, 0.085) 0%,
+            rgba(200, 220, 240, 0.02) 14%,
+            rgba(0, 0, 0, 0) 48%,
+            rgba(0, 0, 0, 0.28) 100%
+        );
+        --tex-wood-highlight: inset 0 1px 0 rgba(242, 207, 112, 0.12);
+    }
+}
+
+/* --- Parchment & Linen Paper-Grain Surfaces --- */
+.parchment-panel,
+.modal-card.parchment-modal,
+.parchment-drawer,
+.parchment-sheet,
+.auth-card {
+    background-image:
+        var(--tex-parchment-grain),
+        var(--tex-linen-h),
+        var(--tex-linen-v),
+        var(--tex-parchment-edge),
+        var(--surface-panel);
+    background-size: 220px 220px, 6px 6px, 6px 6px, 100% 100%, 100% 100%;
+    background-repeat: repeat, repeat, repeat, no-repeat, no-repeat;
+}
+
+/* Preserve translucent glass-parchment on animated Title Screen card while layering paper grain */
+.auth-card.title-auth-card {
+    background-image:
+        var(--tex-parchment-grain),
+        var(--tex-linen-h),
+        var(--tex-linen-v),
+        linear-gradient(
+            180deg,
+            rgba(252, 248, 240, 0.92) 0%,
+            rgba(243, 234, 216, 0.9) 100%
+        );
+    background-size: 220px 220px, 6px 6px, 6px 6px, 100% 100%;
+    background-repeat: repeat, repeat, repeat, no-repeat;
+}
+
+:root[data-theme="dark"] .auth-card.title-auth-card {
+    background-image:
+        var(--tex-parchment-grain),
+        var(--tex-linen-h),
+        var(--tex-linen-v),
+        linear-gradient(
+            180deg,
+            rgba(24, 34, 46, 0.89) 0%,
+            rgba(15, 23, 33, 0.92) 100%
+        );
+}
+
+@media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) .auth-card.title-auth-card {
+        background-image:
+            var(--tex-parchment-grain),
+            var(--tex-linen-h),
+            var(--tex-linen-v),
+            linear-gradient(
+                180deg,
+                rgba(24, 34, 46, 0.89) 0%,
+                rgba(15, 23, 33, 0.92) 100%
+            );
+    }
+}
+
+/* --- Dark Oiled-Wood Grain Sheen on Tabletop HUD Bars --- */
+.game-topbar {
+    background-color: var(--hud-bg);
+    background-image:
+        var(--tex-wood-grain),
+        var(--tex-wood-sheen);
+    background-size: 320px 120px, 100% 100%;
+    background-repeat: repeat, no-repeat;
+    box-shadow: var(--tex-wood-highlight), 0 4px 12px rgba(0, 0, 0, 0.35);
+}
+
+.bottom-dock {
+    background-color: var(--hud-bg);
+    background-image:
+        var(--tex-wood-grain),
+        var(--tex-wood-dock-sheen);
+    background-size: 320px 120px, 100% 100%;
+    background-repeat: repeat, no-repeat;
+    box-shadow: var(--tex-wood-highlight), 0 -6px 18px rgba(0, 0, 0, 0.35);
+}
+
+.scoreboard-topbar {
+    background-color: transparent;
+    background-image:
+        var(--tex-wood-grain),
+        var(--tex-wood-sheen),
+        linear-gradient(180deg, rgba(20, 28, 36, 0.95) 0%, rgba(16, 23, 30, 0.92) 100%);
+    background-size: 320px 120px, 100% 100%, 100% 100%;
+    background-repeat: repeat, no-repeat, no-repeat;
+    box-shadow: var(--tex-wood-highlight), 0 4px 14px rgba(0, 0, 0, 0.32);
+}
+
+/* --- Painted Settler Medallion Subtle Polish --- */
+.settler-svg.is-medallion {
+    overflow: visible;
+    user-select: none;
+}
+
+.settler-svg .settler-leader-aura {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: settlerLeaderGlow 3.6s ease-in-out infinite;
+}
+
+.settler-portrait-svg {
+    overflow: visible;
+    user-select: none;
+}
+
+.character-card .settler-svg.is-medallion {
+    filter: drop-shadow(0 4px 8px rgba(10, 14, 20, 0.24));
+    transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), filter 0.2s ease;
+}
+
+.character-card:hover:not(:disabled) .settler-svg.is-medallion {
+    transform: translateY(-2px) scale(1.03);
+    filter: drop-shadow(0 8px 14px rgba(10, 14, 20, 0.32));
+}
+
+:root[data-theme="dark"] .character-card .settler-svg.is-medallion {
+    filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.48));
+}
+
+@media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) .character-card .settler-svg.is-medallion {
+        filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.48));
+    }
+}
+
+@keyframes settlerLeaderGlow {
+    0%, 100% {
+        opacity: 0.72;
+        transform: scale(0.96);
+    }
+    50% {
+        opacity: 1;
+        transform: scale(1.04);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .settler-svg .settler-leader-aura {
+        animation: none !important;
+        opacity: 0.85;
+    }
+
+    .character-card:hover:not(:disabled) .settler-svg.is-medallion {
+        transform: none;
+    }
+}

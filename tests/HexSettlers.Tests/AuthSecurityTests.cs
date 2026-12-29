@@ -2,7 +2,9 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using HexSettlers.Api.Data;
 using HexSettlers.Api.Game;
+using HexSettlers.Api.Hubs;
 using HexSettlers.Api.Services;
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -186,6 +188,7 @@ public class AuthSecurityTests
             Assert.Equal(crypto.ComputeEmailHash("alice@example.com"), user.EmailHash);
             Assert.Equal(crypto.ComputeUsernameHash("Alice"), user.UsernameHash);
             Assert.False(string.IsNullOrWhiteSpace(user.SecurityStamp));
+            Assert.False(user.IsGuest);
 
             var pending = await db.PendingRegistrations.SingleAsync();
             Assert.StartsWith("enc:v1:", pending.Email, StringComparison.Ordinal);
@@ -451,5 +454,189 @@ public class AuthSecurityTests
         var (ok, err, updated) = gm.SetUserAvatar(51, p3Avatar);
         Assert.True(ok, err);
         Assert.Equal(p3Avatar, updated!.Slots.First(s => s.UserId == 51).AvatarId);
+    }
+
+    [Fact]
+    public void LoginThrottleService_AllowsFourAttempts_LocksOutOnFifth_AndClearsCleanly()
+    {
+        var now = new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc);
+        var throttle = new LoginThrottleService(() => now);
+        const string key = "account-hash-1";
+
+        Assert.False(throttle.IsLockedOut(key, out var initialRetry));
+        Assert.Equal(0, initialRetry);
+
+        // Attempts 1..4 decrement remaining count and stay unlocked
+        Assert.Equal(4, throttle.RecordFailure(key));
+        Assert.False(throttle.IsLockedOut(key, out _));
+
+        Assert.Equal(3, throttle.RecordFailure(key));
+        Assert.False(throttle.IsLockedOut(key, out _));
+
+        Assert.Equal(2, throttle.RecordFailure(key));
+        Assert.False(throttle.IsLockedOut(key, out _));
+
+        Assert.Equal(1, throttle.RecordFailure(key));
+        Assert.False(throttle.IsLockedOut(key, out _));
+
+        // 5th attempt hits max and locks out for the 15-minute window
+        Assert.Equal(0, throttle.RecordFailure(key));
+        Assert.True(throttle.IsLockedOut(key, out var retryAfter));
+        Assert.Equal(900, retryAfter);
+
+        // Unrelated account key stays unlocked
+        Assert.False(throttle.IsLockedOut("other-account", out _));
+
+        // Sliding window unlocks once oldest failure ages past 15 minutes
+        now = now.AddMinutes(15);
+        Assert.False(throttle.IsLockedOut(key, out _));
+
+        // Re-lock and confirm Clear resets immediately
+        for (int i = 0; i < LoginThrottleService.MaxFailedAttempts; i++)
+            throttle.RecordFailure(key);
+        Assert.True(throttle.IsLockedOut(key, out _));
+
+        throttle.Clear(key);
+        Assert.False(throttle.IsLockedOut(key, out var clearedRetry));
+        Assert.Equal(0, clearedRetry);
+    }
+
+    [Fact]
+    public async Task DatabaseSchemaMigrator_AddsIsGuestColumnOnLegacySqliteDb()
+    {
+        await using var conn = new SqliteConnection("Data Source=:memory:");
+        await conn.OpenAsync();
+
+        await using (var cmd = conn.CreateCommand())
+        {
+            cmd.CommandText = """
+                CREATE TABLE "Users" (
+                    "Id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+                    "Email" TEXT NOT NULL,
+                    "Username" TEXT NOT NULL,
+                    "PasswordHash" TEXT NOT NULL,
+                    "Wins" INTEGER NOT NULL,
+                    "GamesPlayed" INTEGER NOT NULL,
+                    "CreatedAtUtc" TEXT NOT NULL
+                );
+                CREATE TABLE "PendingRegistrations" (
+                    "Id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+                    "Email" TEXT NOT NULL,
+                    "Username" TEXT NOT NULL,
+                    "PasswordHash" TEXT NOT NULL,
+                    "CodeHash" TEXT NOT NULL,
+                    "ExpiresAtUtc" TEXT NOT NULL,
+                    "Attempts" INTEGER NOT NULL,
+                    "LastSentAtUtc" TEXT NOT NULL
+                );
+                CREATE TABLE "Friendships" (
+                    "Id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+                    "RequesterId" INTEGER NOT NULL,
+                    "AddresseeId" INTEGER NOT NULL,
+                    "Status" INTEGER NOT NULL,
+                    "CreatedAtUtc" TEXT NOT NULL
+                );
+                CREATE TABLE "MatchRecords" (
+                    "Id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+                    "GameId" TEXT NOT NULL,
+                    "WinnerUserId" INTEGER NULL,
+                    "WinnerName" TEXT NOT NULL,
+                    "PlayerCount" INTEGER NOT NULL,
+                    "FinishedAtUtc" TEXT NOT NULL
+                );
+                INSERT INTO "Users" ("Email", "Username", "PasswordHash", "Wins", "GamesPlayed", "CreatedAtUtc")
+                VALUES ('legacy@example.com', 'LegacyUser', 'hash', 0, 0, '2026-01-01T00:00:00Z');
+                """;
+            await cmd.ExecuteNonQueryAsync();
+        }
+
+        var opts = new DbContextOptionsBuilder<AppDbContext>().UseSqlite(conn).Options;
+        var crypto = CreateCrypto();
+
+        await using var db = new AppDbContext(opts);
+        await DatabaseSchemaMigrator.EnsureSchemaAndMigrateAsync(db, crypto, NullLogger.Instance);
+        await DatabaseSchemaMigrator.EnsureSchemaAndMigrateAsync(db, crypto, NullLogger.Instance);
+
+        var legacy = await db.Users.SingleAsync();
+        Assert.False(legacy.IsGuest);
+
+        var guest = new User
+        {
+            Email = crypto.Encrypt("guest-test@guest.local"),
+            EmailHash = crypto.ComputeEmailHash("guest-test@guest.local"),
+            Username = crypto.Encrypt("Guest-AB12"),
+            UsernameHash = crypto.ComputeUsernameHash("Guest-AB12"),
+            PasswordHash = BCrypt.Net.BCrypt.HashPassword("ephemeral", 4),
+            SecurityStamp = Guid.NewGuid().ToString("N"),
+            IsGuest = true
+        };
+        db.Users.Add(guest);
+        await db.SaveChangesAsync();
+
+        var reloaded = await db.Users.AsNoTracking().SingleAsync(u => u.Id == guest.Id);
+        Assert.True(reloaded.IsGuest);
+    }
+
+    private sealed class NoOpClientProxy : IClientProxy
+    {
+        public Task SendCoreAsync(string method, object?[] args, CancellationToken cancellationToken = default)
+            => Task.CompletedTask;
+    }
+
+    private sealed class NoOpHubClients : IHubClients
+    {
+        private static readonly IClientProxy Proxy = new NoOpClientProxy();
+        public IClientProxy All => Proxy;
+        public IClientProxy AllExcept(IReadOnlyList<string> excludedConnectionIds) => Proxy;
+        public IClientProxy Client(string connectionId) => Proxy;
+        public IClientProxy Clients(IReadOnlyList<string> connectionIds) => Proxy;
+        public IClientProxy Group(string groupName) => Proxy;
+        public IClientProxy GroupExcept(string groupName, IReadOnlyList<string> excludedConnectionIds) => Proxy;
+        public IClientProxy Groups(IReadOnlyList<string> groupNames) => Proxy;
+        public IClientProxy User(string userId) => Proxy;
+        public IClientProxy Users(IReadOnlyList<string> userIds) => Proxy;
+    }
+
+    private sealed class NoOpHubContext : IHubContext<GameHub>
+    {
+        public IHubClients Clients { get; } = new NoOpHubClients();
+        public IGroupManager Groups => throw new NotImplementedException();
+    }
+
+    [Fact]
+    public async Task GameManager_LaunchQuickSoloBotGameAsync_Launches4PWithSelectedAvatar()
+    {
+        var gm = new GameManager(new NoOpHubContext(), null!, CreateCrypto(), NullLogger<GameManager>.Instance);
+        var (avatarOk, _, _) = gm.SetUserAvatar(77, "navigator");
+        Assert.True(avatarOk);
+
+        var (ok, err, gameId, _, _) = await gm.LaunchQuickSoloBotGameAsync(77, "Guest-77AA");
+        Assert.True(ok, err);
+        Assert.False(string.IsNullOrWhiteSpace(gameId));
+        Assert.True(gm.HasActiveGame(77));
+
+        try
+        {
+            Assert.True(gm.Games.TryGetValue(gameId!, out var session));
+            Assert.Equal(4, session!.State.Players.Count);
+
+            var human = Assert.Single(session.State.Players, p => !p.IsBot);
+            Assert.Equal(77, human.UserId);
+            Assert.Equal("Guest-77AA", human.Name);
+            Assert.Equal("navigator", human.AvatarId);
+
+            var bots = session.State.Players.Where(p => p.IsBot).ToList();
+            Assert.Equal(3, bots.Count);
+            Assert.Single(bots, b => b.BotDifficulty == BotDifficulty.Easy);
+            Assert.Equal(2, bots.Count(b => b.BotDifficulty == BotDifficulty.Medium));
+
+            // Second launch while already in an active game is rejected
+            var (dupOk, _, _, _, _) = await gm.LaunchQuickSoloBotGameAsync(77, "Guest-77AA");
+            Assert.False(dupOk);
+        }
+        finally
+        {
+            await gm.LeaveActiveGameAsync(gameId!, 77);
+        }
     }
 }

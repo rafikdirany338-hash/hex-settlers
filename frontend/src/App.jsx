@@ -16,6 +16,7 @@ function isAuthError(err) {
 
 export default function App() {
     const [authChecked, setAuthChecked] = useState(false);
+    const [authInitialMode, setAuthInitialMode] = useState('login'); // 'login' | 'register'
     const [user, setUser] = useState(null);
     const [hub, setHub] = useState(null);
     const [connPhase, setConnPhase] = useState('connecting'); // connecting | waking | error | connected
@@ -32,6 +33,7 @@ export default function App() {
     const [toast, setToast] = useState('');
     const [resolvedTheme, setResolvedTheme] = useState(() => getResolvedTheme());
     const pendingJoinRef = useRef('');
+    const pendingQuickBotRef = useRef(false);
     const lastGameIdRef = useRef(null);
 
     useEffect(() => {
@@ -160,6 +162,7 @@ export default function App() {
                 conn.onclose((err) => {
                     if (!active) return;
                     if (err && isAuthError(err)) {
+                        pendingQuickBotRef.current = false;
                         clearAuthToken();
                         setUser(null);
                         setHub(null);
@@ -182,12 +185,21 @@ export default function App() {
                     clearTimeout(wakeTimer);
                     setConnPhase('connected');
                     setConnError('');
-                    setHub(conn);
-                    if (pendingJoinRef.current) {
+                    if (pendingQuickBotRef.current) {
+                        pendingQuickBotRef.current = false;
+                        await conn.invoke('StartQuickBotMatch').catch((err) => {
+                            showToast(err?.message || 'Could not launch quick bot match.');
+                        });
+                        if (!active) {
+                            conn.stop().catch(() => {});
+                            return;
+                        }
+                    } else if (pendingJoinRef.current) {
                         const code = pendingJoinRef.current;
                         pendingJoinRef.current = '';
                         conn.invoke('JoinLobby', code).catch(() => {});
                     }
+                    setHub(conn);
                     return;
                 } catch (err) {
                     conn.stop().catch(() => {});
@@ -196,6 +208,7 @@ export default function App() {
 
                     if (isAuthError(err)) {
                         clearTimeout(wakeTimer);
+                        pendingQuickBotRef.current = false;
                         clearAuthToken();
                         setUser(null);
                         setHub(null);
@@ -222,13 +235,20 @@ export default function App() {
         };
     }, [userId, connRetryNonce, refreshFriends, showToast]);
 
-    function handleAuthenticated(newUser, token) {
+    const handleAuthenticated = useCallback((newUser, token) => {
         if (token) setAuthToken(token);
         setConnPhase('connecting');
         setConnError('');
         setUser(newUser);
         setAuthChecked(true);
-    }
+    }, []);
+
+    const handlePlayAsGuest = useCallback(async () => {
+        const res = await apiFetch('/api/auth/guest', { method: 'POST' });
+        pendingQuickBotRef.current = true;
+        setAuthInitialMode('login');
+        handleAuthenticated(res.user, res.token);
+    }, [handleAuthenticated]);
 
     function handleAccountUpdated(updatedUser, token, reconnectHub = false) {
         if (token) setAuthToken(token);
@@ -244,9 +264,11 @@ export default function App() {
         setConnRetryNonce((n) => n + 1);
     }
 
-    function logout() {
+    const logout = useCallback((nextAuthMode = 'login') => {
+        pendingQuickBotRef.current = false;
         clearAuthToken();
         apiFetch('/api/auth/logout', { method: 'POST' }).catch(() => { /* ignore */ });
+        setAuthInitialMode(nextAuthMode === 'register' ? 'register' : 'login');
         setUser(null);
         setGame(null);
         setInspectBoard(false);
@@ -259,7 +281,11 @@ export default function App() {
         setConnError('');
         if (hub) hub.stop().catch(() => {});
         setHub(null);
-    }
+    }, [hub]);
+
+    const handleUpgradeGuest = useCallback(() => {
+        logout('register');
+    }, [logout]);
 
     const handleRematch = useCallback(() => {
         if (!game || !hub) return;
@@ -313,7 +339,11 @@ export default function App() {
                                 </>
                             ) : (
                                 <>
-                                    <strong>Connecting to island server…</strong>
+                                    <strong>
+                                        {pendingQuickBotRef.current
+                                            ? 'Preparing your island match…'
+                                            : 'Connecting to island server…'}
+                                    </strong>
                                     <span className="connecting-spinner" aria-hidden="true" />
                                     {connPhase === 'waking' && (
                                         <p className="connecting-sub">
@@ -330,7 +360,13 @@ export default function App() {
                         </div>
                     </div>
                 ) : (
-                    <AuthView onAuthenticated={handleAuthenticated} />
+                    <AuthView
+                        onAuthenticated={handleAuthenticated}
+                        onPlayAsGuest={handlePlayAsGuest}
+                        initialMode={authInitialMode}
+                        resolvedTheme={resolvedTheme}
+                        onToggleTheme={toggleTheme}
+                    />
                 )}
                 {toast && <div className="toast-bar">{toast}</div>}
             </div>
@@ -343,13 +379,16 @@ export default function App() {
                 game.phase === 'GameOver' && !inspectBoard ? (
                     <ScoreboardView
                         game={game}
+                        user={user}
                         onRematch={handleRematch}
                         onLeave={handleLeaveGame}
                         onViewBoard={() => setInspectBoard(true)}
+                        onCreateAccount={user?.isGuest ? handleUpgradeGuest : null}
                     />
                 ) : (
                     <GameView
                         game={game}
+                        user={user}
                         hub={hub}
                         chat={chat}
                         onError={showToast}
@@ -368,6 +407,7 @@ export default function App() {
                     friendsData={friendsData}
                     refreshFriends={refreshFriends}
                     onAccountUpdated={handleAccountUpdated}
+                    onCreateAccount={user?.isGuest ? handleUpgradeGuest : null}
                     onLogout={logout}
                     resolvedTheme={resolvedTheme}
                     onToggleTheme={toggleTheme}

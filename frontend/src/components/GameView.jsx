@@ -1,9 +1,12 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { RESOURCES, RES_META, DEV_META, BUILD_COSTS, canAfford, sumResources } from '../api.js';
 import { getResolvedTheme, toggleTheme } from '../theme.js';
+import { BOARD_THEMES, getBoardTheme, setBoardTheme } from '../boardTheme.js';
 import {
     isMuted,
     toggleMute,
+    isAmbienceOn,
+    toggleAmbience,
     playDiceRoll,
     playBuild,
     playBuildRoad,
@@ -49,6 +52,52 @@ import {
 const EMPTY_RES = () => ({ Lumber: 0, Brick: 0, Wool: 0, Grain: 0, Ore: 0 });
 const DEFAULT_GIVE_RES = 'Lumber';
 const DEFAULT_RECV_RES = 'Ore';
+const COACH_KEY = 'hexsettlers_coach';
+
+function numberPips(n) {
+    if (n === 6 || n === 8) return 5;
+    if (n === 5 || n === 9) return 4;
+    if (n === 4 || n === 10) return 3;
+    if (n === 3 || n === 11) return 2;
+    if (n === 2 || n === 12) return 1;
+    return 0;
+}
+
+function MusicNoteIcon({ size = 14 }) {
+    return (
+        <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M9 18V5l12-2v13" />
+            <circle cx="6" cy="18" r="3" />
+            <circle cx="18" cy="16" r="3" />
+        </svg>
+    );
+}
+
+function PaletteSparkleIcon({ size = 14 }) {
+    return (
+        <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M12 2.5a9.5 9.5 0 0 0 0 19h1.3a2.2 2.2 0 0 0 1.6-3.7 2.2 2.2 0 0 1 1.6-3.7H18a3.5 3.5 0 0 0 3.5-3.5C21.5 5.9 17.2 2.5 12 2.5Z" />
+            <circle cx="7.5" cy="10.5" r="1.15" fill="currentColor" stroke="none" />
+            <circle cx="11.5" cy="7.5" r="1.15" fill="currentColor" stroke="none" />
+            <circle cx="15.8" cy="9.4" r="1.15" fill="currentColor" stroke="none" />
+            <circle cx="8.4" cy="14.9" r="1.15" fill="currentColor" stroke="none" />
+        </svg>
+    );
+}
+
+function CoachStarIcon({ size = 14 }) {
+    return (
+        <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path
+                d="M12 2.5 14.7 8.4 21 9.2 16.3 13.6 17.6 19.9 12 16.7 6.4 19.9 7.7 13.6 3 9.2 9.3 8.4 12 2.5Z"
+                fill="currentColor"
+                stroke="#3b2410"
+                strokeWidth="1.4"
+                strokeLinejoin="round"
+            />
+        </svg>
+    );
+}
 
 function ResourceStepper({ map, onChange, maxMap, maxTotal = null, label, showOwned = false }) {
     const curTotal = sumResources(map);
@@ -103,7 +152,7 @@ function randomDieFace(prev = 0) {
     return face === prev ? ((face % 6) + 1) : face;
 }
 
-export default function GameView({ game, hub, chat, onLeave, onRematch, onError, onShowScoreboard }) {
+export default function GameView({ game, user, hub, chat, onLeave, onRematch, onError, onShowScoreboard }) {
     const [tab, setTab] = useState('trade'); // trade | dev | log
     const [isViewportMobile, setIsViewportMobile] = useState(() => isNarrowViewport());
     const [previewMobile, setPreviewMobile] = useState(false);
@@ -131,13 +180,60 @@ export default function GameView({ game, hub, chat, onLeave, onRematch, onError,
     const [tumbleDice, setTumbleDice] = useState(null);
     const [bigMoment, setBigMoment] = useState(null);
     const [muted, setMutedState] = useState(() => isMuted());
+    const [ambienceOn, setAmbienceState] = useState(() => isAmbienceOn());
+    const [boardTheme, setBoardThemeState] = useState(() => getBoardTheme());
+    const [optionsOpen, setOptionsOpen] = useState(false);
+    const optionsWrapRef = useRef(null);
+    const [failedResArt, setFailedResArt] = useState({});
+    const [coachOn, setCoachOn] = useState(() => {
+        try {
+            const saved = window.localStorage.getItem(COACH_KEY);
+            if (saved === '1') return true;
+            if (saved === '0') return false;
+        } catch { /* ignore */ }
+        return Boolean(user?.isGuest || (user?.gamesPlayed ?? 0) === 0);
+    });
     const [resolvedTheme, setResolvedTheme] = useState(() => getResolvedTheme());
 
+    function setCoachEnabled(next) {
+        const val = Boolean(next);
+        setCoachOn(val);
+        try {
+            window.localStorage.setItem(COACH_KEY, val ? '1' : '0');
+        } catch { /* ignore */ }
+    }
+
     useEffect(() => {
-        const sync = () => setResolvedTheme(getResolvedTheme());
-        window.addEventListener('hexsettlers-theme-change', sync);
-        return () => window.removeEventListener('hexsettlers-theme-change', sync);
+        const syncTheme = () => setResolvedTheme(getResolvedTheme());
+        const syncBoard = () => setBoardThemeState(getBoardTheme());
+        const syncAmbience = () => setAmbienceState(isAmbienceOn());
+        window.addEventListener('hexsettlers-theme-change', syncTheme);
+        window.addEventListener('hexsettlers-board-theme-change', syncBoard);
+        window.addEventListener('hexsettlers-ambience-change', syncAmbience);
+        return () => {
+            window.removeEventListener('hexsettlers-theme-change', syncTheme);
+            window.removeEventListener('hexsettlers-board-theme-change', syncBoard);
+            window.removeEventListener('hexsettlers-ambience-change', syncAmbience);
+        };
     }, []);
+
+    useEffect(() => {
+        if (!optionsOpen) return;
+        function handlePointerDown(ev) {
+            if (optionsWrapRef.current && !optionsWrapRef.current.contains(ev.target)) {
+                setOptionsOpen(false);
+            }
+        }
+        function handleKeyDown(ev) {
+            if (ev.key === 'Escape') setOptionsOpen(false);
+        }
+        document.addEventListener('pointerdown', handlePointerDown);
+        document.addEventListener('keydown', handleKeyDown);
+        return () => {
+            document.removeEventListener('pointerdown', handlePointerDown);
+            document.removeEventListener('keydown', handleKeyDown);
+        };
+    }, [optionsOpen]);
     const [showRules, setShowRules] = useState(false);
     const [secondsLeft, setSecondsLeft] = useState(null);
     const lastSeqRef = useRef(game.rollSequence || 0);
@@ -659,6 +755,72 @@ export default function GameView({ game, hub, chat, onLeave, onRematch, onError,
 
     const canBuildPhase = isMyTurn && game.phase === 'MainTurn';
     const canPlayDevPhase = isMyTurn && !game.playedDevCardThisTurn && (game.phase === 'RollDice' || game.phase === 'MainTurn');
+
+    // Settler Coach: score valid starting settlement spots by pip count + resource variety
+    const coachVertexIds = useMemo(() => {
+        if (!coachOn || !isMyTurn || game.phase !== 'SetupSettlement') return [];
+        const validIds = game.validVertexIds || [];
+        if (validIds.length === 0) return [];
+        const hexById = new Map((game.hexes || []).map((h) => [h.id, h]));
+        const vertById = new Map((game.vertices || []).map((v) => [v.id, v]));
+        const scored = validIds
+            .map((vid) => {
+                const v = vertById.get(vid);
+                if (!v) return { id: vid, score: 0 };
+                let pips = 0;
+                const terrains = new Set();
+                for (const hid of (v.adjacentHexIds || [])) {
+                    const h = hexById.get(hid);
+                    if (!h) continue;
+                    pips += numberPips(h.numberToken);
+                    if (h.terrain && h.terrain !== 'Desert') {
+                        terrains.add(h.terrain);
+                    }
+                }
+                return { id: vid, score: pips + terrains.size * 1.5 };
+            })
+            .filter((item) => item.score > 0)
+            .sort((a, b) => b.score - a.score || a.id - b.id);
+        return scored.slice(0, 3).map((item) => item.id);
+    }, [coachOn, isMyTurn, game.phase, game.validVertexIds, game.hexes, game.vertices]);
+
+    const handTotal = sumResources(myHand);
+    const coachTip = useMemo(() => {
+        if (!coachOn || !isMyTurn || game.phase === 'GameOver') return null;
+        if (game.phase === 'SetupSettlement') {
+            return 'Coach: Red 6 & 8 roll most often (5 dots). Gold stars mark high-yield starting spots!';
+        }
+        if (game.phase === 'MainTurn') {
+            if (handTotal >= 8) {
+                return 'Coach: You hold 8+ cards — build or trade before a 7 forces you to discard half!';
+            }
+            if (
+                canAfford(myHand, BUILD_COSTS.city)
+                && (me?.remainingCities ?? 0) > 0
+                && (game.validCityVertexIds?.length ?? 0) > 0
+            ) {
+                return 'Coach: You can upgrade a Settlement to a City (+2 VP & double resource yield)!';
+            }
+            if (
+                canAfford(myHand, BUILD_COSTS.settlement)
+                && (me?.remainingSettlements ?? 0) > 0
+                && (game.validVertexIds?.length ?? 0) > 0
+            ) {
+                return 'Coach: You have enough resources to build a new Settlement (+1 VP)!';
+            }
+        }
+        return null;
+    }, [
+        coachOn,
+        isMyTurn,
+        game.phase,
+        handTotal,
+        myHand,
+        me?.remainingCities,
+        me?.remainingSettlements,
+        game.validCityVertexIds,
+        game.validVertexIds
+    ]);
     const activeCostKey = hoveredBuild || buildMode;
     const activeCost = activeCostKey ? BUILD_COSTS[activeCostKey] : null;
     const displayDie1 = diceRolling && tumbleDice ? tumbleDice.d1 : game.lastDie1;
@@ -937,6 +1099,88 @@ export default function GameView({ game, hub, chat, onLeave, onRematch, onError,
                     </button>
                     <button
                         type="button"
+                        className={`wood-btn sm icon-only-btn desktop-only ${ambienceOn && !muted ? 'ambience-active' : ''}`}
+                        onClick={() => setAmbienceState(toggleAmbience())}
+                        title={ambienceOn ? 'Turn off Harbor Ambience' : 'Turn on Harbor Ambience (ocean waves & harp)'}
+                        aria-label={ambienceOn ? 'Turn off Harbor Ambience' : 'Turn on Harbor Ambience'}
+                        aria-pressed={ambienceOn}
+                    >
+                        <MusicNoteIcon size={14} />
+                    </button>
+                    <div className="table-options-wrap" ref={optionsWrapRef}>
+                        <button
+                            type="button"
+                            className={`wood-btn sm icon-only-btn ${optionsOpen ? 'options-active' : ''}`}
+                            onClick={() => setOptionsOpen((v) => !v)}
+                            title="Board Season, Settler Coach & Harbor Ambience"
+                            aria-label="Table Options: Board Season, Settler Coach & Harbor Ambience"
+                            aria-expanded={optionsOpen}
+                            aria-haspopup="dialog"
+                        >
+                            <PaletteSparkleIcon size={14} />
+                        </button>
+                        {optionsOpen && (
+                            <div className="table-options-popover" role="dialog" aria-label="Table Options">
+                                <div className="table-options-section">
+                                    <div className="table-options-heading">Board Season</div>
+                                    <div className="season-popover-grid">
+                                        {BOARD_THEMES.map((t) => {
+                                            const selected = boardTheme === t.id;
+                                            return (
+                                                <button
+                                                    key={t.id}
+                                                    type="button"
+                                                    className={`season-opt-pill ${selected ? 'active' : ''}`}
+                                                    onClick={() => {
+                                                        setBoardTheme(t.id);
+                                                        setBoardThemeState(t.id);
+                                                    }}
+                                                    aria-pressed={selected}
+                                                >
+                                                    <span className="season-swatch" style={{ background: t.swatch }} aria-hidden="true" />
+                                                    <span className="season-opt-name">{t.name}</span>
+                                                </button>
+                                            );
+                                        })}
+                                    </div>
+                                </div>
+
+                                <div className="table-options-divider" />
+
+                                <div className="table-options-row">
+                                    <div className="table-options-copy">
+                                        <strong>Settler Coach</strong>
+                                        <span>Beginner hints &amp; starting stars</span>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        className={`options-toggle-pill ${coachOn ? 'on' : ''}`}
+                                        onClick={() => setCoachEnabled(!coachOn)}
+                                        aria-pressed={coachOn}
+                                    >
+                                        {coachOn ? 'ON' : 'OFF'}
+                                    </button>
+                                </div>
+
+                                <div className="table-options-row">
+                                    <div className="table-options-copy">
+                                        <strong>Harbor Ambience</strong>
+                                        <span>{muted ? 'Unmute audio to listen' : 'Calm waves & harbor harp'}</span>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        className={`options-toggle-pill ${ambienceOn && !muted ? 'on' : ''}`}
+                                        onClick={() => setAmbienceState(toggleAmbience())}
+                                        aria-pressed={ambienceOn}
+                                    >
+                                        {ambienceOn ? 'ON' : 'OFF'}
+                                    </button>
+                                </div>
+                            </div>
+                        )}
+                    </div>
+                    <button
+                        type="button"
                         className="wood-btn sm icon-only-btn"
                         onClick={() => setShowRules(true)}
                         title="Quick rules & build costs"
@@ -947,11 +1191,12 @@ export default function GameView({ game, hub, chat, onLeave, onRematch, onError,
                     {!isViewportMobile && (
                         <button
                             type="button"
-                            className={`wood-btn sm ${previewMobile ? 'preview-active' : ''}`}
+                            className={`wood-btn sm ${previewMobile ? 'icon-only-btn preview-active' : ''}`}
                             onClick={toggleMobilePreview}
                             title={previewMobile ? 'Switch back to desktop view' : 'Preview mobile layout'}
+                            aria-label={previewMobile ? 'Switch back to desktop view' : 'Preview mobile layout'}
                         >
-                            {previewMobile ? <><DesktopIcon size={14} /><span>Desktop</span></> : <><MobileIcon size={14} /><span>Mobile</span></>}
+                            {previewMobile ? <><DesktopIcon size={14} /><span className="hide-xs">Desktop</span></> : <><MobileIcon size={14} /><span>Mobile</span></>}
                         </button>
                     )}
                     {!isMobile && (
@@ -1186,6 +1431,7 @@ export default function GameView({ game, hub, chat, onLeave, onRematch, onError,
                     <HexBoard
                         game={game}
                         buildMode={buildMode}
+                        coachVertexIds={coachVertexIds}
                         onVertexClick={handleVertex}
                         onEdgeClick={handleEdge}
                         onHexClick={handleHex}
@@ -1210,135 +1456,168 @@ export default function GameView({ game, hub, chat, onLeave, onRematch, onError,
                 </div>
             )}
 
-            {/* Bottom Tabletop Action Dock */}
-            <footer className="bottom-dock">
-                {/* Resource Hand */}
-                <div className="hand-cards" aria-label="Your resources">
-                    {RESOURCES.map((r) => {
-                        const qty = myHand[r] ?? 0;
-                        const meta = RES_META[r];
-                        const popQty = handPops?.gains?.[r] || 0;
-                        const reqQty = activeCost?.[r] ?? 0;
-                        const costState = reqQty > 0 ? (qty >= reqQty ? 'cost-ready' : 'cost-short') : '';
-                        return (
-                            <div
-                                key={r}
-                                className={`res-card ${qty > 0 ? 'has-cards' : 'empty-card'} ${costState}`}
-                                style={{ '--rc-main': meta.color, '--rc-light': meta.light, '--rc-bg': meta.bg, position: 'relative' }}
-                                title={`${meta.label}: ${qty}`}
-                            >
-                                {popQty > 0 && (
-                                    <span key={`${handPops.seq}-${r}`} className="hand-gain-pop">+{popQty}</span>
-                                )}
-                                <div className="res-card-top">
-                                    <span className="res-card-name">{meta.label}</span>
-                                    <span className="res-card-qty">{qty}</span>
-                                </div>
-                                <div className="res-card-art">
-                                    <ResourceIcon type={r} size={isMobile ? 24 : 30} />
-                                </div>
-                            </div>
-                        );
-                    })}
-                </div>
-
-                {/* Build & Action Controls */}
-                <div className="action-dock">
-                    <div className="build-buttons">
+            {/* Bottom Tabletop Action Dock + Non-Blocking Settler Coach Tip Bar */}
+            <div className="bottom-dock-wrap">
+                {coachTip && (
+                    <div className="coach-tip-bar" role="status" aria-live="polite">
+                        <span className="coach-tip-icon" aria-hidden="true">
+                            <CoachStarIcon size={14} />
+                        </span>
+                        <span className="coach-tip-text">{coachTip}</span>
                         <button
                             type="button"
-                            className={`build-btn ${buildMode === 'road' ? 'selected' : ''} ${canBuildPhase && canAfford(myHand, BUILD_COSTS.road) ? 'affordable' : ''}`}
-                            disabled={!canBuildPhase || acting}
-                            onClick={() => setBuildMode((m) => (m === 'road' ? null : 'road'))}
-                            {...buildHoverProps('road')}
-                            title="Build Road (1 Lumber, 1 Brick)"
+                            className="coach-tip-hide"
+                            onClick={() => setCoachEnabled(false)}
+                            title="Hide Settler Coach tips (re-enable in Table Options)"
+                            aria-label="Hide tips"
                         >
-                            <PieceIcon type="road" color={myColor} size={20} />
-                            <span className="build-label">Road <em>({me?.remainingRoads})</em></span>
-                            <CostPips cost={BUILD_COSTS.road} hand={myHand} />
-                        </button>
-
-                        <button
-                            type="button"
-                            className={`build-btn ${buildMode === 'settlement' ? 'selected' : ''} ${canBuildPhase && canAfford(myHand, BUILD_COSTS.settlement) ? 'affordable' : ''}`}
-                            disabled={!canBuildPhase || acting}
-                            onClick={() => setBuildMode((m) => (m === 'settlement' ? null : 'settlement'))}
-                            {...buildHoverProps('settlement')}
-                            title="Build Settlement (1 Lumber, 1 Brick, 1 Wool, 1 Grain)"
-                        >
-                            <PieceIcon type="settlement" color={myColor} size={20} />
-                            <span className="build-label">Settle <em>({me?.remainingSettlements})</em></span>
-                            <CostPips cost={BUILD_COSTS.settlement} hand={myHand} />
-                        </button>
-
-                        <button
-                            type="button"
-                            className={`build-btn ${buildMode === 'city' ? 'selected' : ''} ${canBuildPhase && canAfford(myHand, BUILD_COSTS.city) ? 'affordable' : ''}`}
-                            disabled={!canBuildPhase || acting}
-                            onClick={() => setBuildMode((m) => (m === 'city' ? null : 'city'))}
-                            {...buildHoverProps('city')}
-                            title="Upgrade to City (2 Grain, 3 Ore)"
-                        >
-                            <PieceIcon type="city" color={myColor} size={20} />
-                            <span className="build-label">City <em>({me?.remainingCities})</em></span>
-                            <CostPips cost={BUILD_COSTS.city} hand={myHand} />
-                        </button>
-
-                        <button
-                            type="button"
-                            className={`build-btn ${canBuildPhase && canAfford(myHand, BUILD_COSTS.dev) ? 'affordable' : ''}`}
-                            disabled={!canBuildPhase || acting}
-                            onClick={() => { setHoveredBuild(null); act({ type: 'BuyDevCard' }); }}
-                            {...buildHoverProps('dev')}
-                            title="Buy Development Card (1 Wool, 1 Grain, 1 Ore)"
-                        >
-                            <PieceIcon type="dev" size={20} />
-                            <span className="build-label">Buy <em>({game.devDeckCount})</em></span>
-                            <CostPips cost={BUILD_COSTS.dev} hand={myHand} />
+                            <span>Hide tips</span>
+                            <span aria-hidden="true">×</span>
                         </button>
                     </div>
+                )}
 
-                    {/* Mobile quick drawer pills + Primary Turn Button */}
-                    <div className="dock-right-row">
-                        {isMobile && (
-                            <div className="mobile-sheet-pills">
-                                <button type="button" className={drawerOpen && tab === 'trade' ? 'active' : ''} onClick={() => openDrawerTab('trade')}>Trade</button>
-                                <button type="button" className={drawerOpen && tab === 'dev' ? 'active' : ''} onClick={() => openDrawerTab('dev')}>Cards{me?.devCardCount ? ` (${me.devCardCount})` : ''}</button>
-                                <button
-                                    type="button"
-                                    className={`chat-btn-wrap ${drawerOpen && tab === 'log' ? 'active' : ''}`}
-                                    onClick={() => openDrawerTab('log')}
+                <footer className="bottom-dock">
+                    {/* Resource Hand */}
+                    <div className="hand-cards" aria-label="Your resources">
+                        {RESOURCES.map((r) => {
+                            const qty = myHand[r] ?? 0;
+                            const meta = RES_META[r];
+                            const popQty = handPops?.gains?.[r] || 0;
+                            const reqQty = activeCost?.[r] ?? 0;
+                            const costState = reqQty > 0 ? (qty >= reqQty ? 'cost-ready' : 'cost-short') : '';
+                            const hasPaintedArt = !failedResArt[r];
+                            return (
+                                <div
+                                    key={r}
+                                    className={`res-card ${qty > 0 ? 'has-cards' : 'empty-card'} ${costState}`}
+                                    style={{ '--rc-main': meta.color, '--rc-light': meta.light, '--rc-bg': meta.bg, position: 'relative' }}
+                                    title={`${meta.label}: ${qty}`}
                                 >
-                                    Chat
-                                    {hasUnreadChat && <span className="chat-unread-dot" aria-label="Unread messages" />}
-                                </button>
-                            </div>
-                        )}
-
-                        {needOrderRoll ? (
-                            <button type="button" className="primary-turn-btn roll" disabled={acting} onClick={() => act({ type: 'RollForOrder' })}>
-                                <DiceIcon size={20} />
-                                <span>Roll</span>
-                            </button>
-                        ) : isMyTurn && game.phase === 'RollDice' ? (
-                            <button type="button" className="primary-turn-btn roll" disabled={acting} onClick={() => act({ type: 'RollDice' })}>
-                                <DieFace value={game.lastDie1 || 6} size={24} />
-                                <span>Roll</span>
-                            </button>
-                        ) : isMyTurn && game.phase === 'MainTurn' ? (
-                            <button type="button" className="primary-turn-btn end" disabled={acting} onClick={() => { setBuildMode(null); act({ type: 'EndTurn' }); }}>
-                                <span>End Turn</span>
-                                <span className="turn-arrow">→</span>
-                            </button>
-                        ) : (
-                            <div className="waiting-turn-pill">
-                                <span>{current?.name || 'Waiting'}</span>
-                                <em>{isMyTurn ? game.phase : 'Acting…'}</em>
-                            </div>
-                        )}
+                                    {popQty > 0 && (
+                                        <span key={`${handPops.seq}-${r}`} className="hand-gain-pop">+{popQty}</span>
+                                    )}
+                                    <div className="res-card-top">
+                                        <span className="res-card-name">{meta.label}</span>
+                                        <span className="res-card-qty">{qty}</span>
+                                    </div>
+                                    <div className={`res-card-art ${hasPaintedArt ? 'has-painted-art' : ''}`}>
+                                        {hasPaintedArt ? (
+                                            <img
+                                                src={`/art/res-${r.toLowerCase()}.png`}
+                                                alt=""
+                                                className="res-card-img"
+                                                draggable={false}
+                                                loading="eager"
+                                                onError={() => setFailedResArt((prev) => (prev[r] ? prev : { ...prev, [r]: true }))}
+                                            />
+                                        ) : (
+                                            <ResourceIcon type={r} size={isMobile ? 24 : 30} />
+                                        )}
+                                    </div>
+                                </div>
+                            );
+                        })}
                     </div>
-                </div>
-            </footer>
+
+                    {/* Build & Action Controls */}
+                    <div className="action-dock">
+                        <div className="build-buttons">
+                            <button
+                                type="button"
+                                className={`build-btn ${buildMode === 'road' ? 'selected' : ''} ${canBuildPhase && canAfford(myHand, BUILD_COSTS.road) ? 'affordable' : ''}`}
+                                disabled={!canBuildPhase || acting}
+                                onClick={() => setBuildMode((m) => (m === 'road' ? null : 'road'))}
+                                {...buildHoverProps('road')}
+                                title="Build Road (1 Lumber, 1 Brick)"
+                            >
+                                <PieceIcon type="road" color={myColor} size={20} />
+                                <span className="build-label">Road <em>({me?.remainingRoads})</em></span>
+                                <CostPips cost={BUILD_COSTS.road} hand={myHand} />
+                            </button>
+
+                            <button
+                                type="button"
+                                className={`build-btn ${buildMode === 'settlement' ? 'selected' : ''} ${canBuildPhase && canAfford(myHand, BUILD_COSTS.settlement) ? 'affordable' : ''}`}
+                                disabled={!canBuildPhase || acting}
+                                onClick={() => setBuildMode((m) => (m === 'settlement' ? null : 'settlement'))}
+                                {...buildHoverProps('settlement')}
+                                title="Build Settlement (1 Lumber, 1 Brick, 1 Wool, 1 Grain)"
+                            >
+                                <PieceIcon type="settlement" color={myColor} size={20} />
+                                <span className="build-label">Settle <em>({me?.remainingSettlements})</em></span>
+                                <CostPips cost={BUILD_COSTS.settlement} hand={myHand} />
+                            </button>
+
+                            <button
+                                type="button"
+                                className={`build-btn ${buildMode === 'city' ? 'selected' : ''} ${canBuildPhase && canAfford(myHand, BUILD_COSTS.city) ? 'affordable' : ''}`}
+                                disabled={!canBuildPhase || acting}
+                                onClick={() => setBuildMode((m) => (m === 'city' ? null : 'city'))}
+                                {...buildHoverProps('city')}
+                                title="Upgrade to City (2 Grain, 3 Ore)"
+                            >
+                                <PieceIcon type="city" color={myColor} size={20} />
+                                <span className="build-label">City <em>({me?.remainingCities})</em></span>
+                                <CostPips cost={BUILD_COSTS.city} hand={myHand} />
+                            </button>
+
+                            <button
+                                type="button"
+                                className={`build-btn ${canBuildPhase && canAfford(myHand, BUILD_COSTS.dev) ? 'affordable' : ''}`}
+                                disabled={!canBuildPhase || acting}
+                                onClick={() => { setHoveredBuild(null); act({ type: 'BuyDevCard' }); }}
+                                {...buildHoverProps('dev')}
+                                title="Buy Development Card (1 Wool, 1 Grain, 1 Ore)"
+                            >
+                                <PieceIcon type="dev" size={20} />
+                                <span className="build-label">Buy <em>({game.devDeckCount})</em></span>
+                                <CostPips cost={BUILD_COSTS.dev} hand={myHand} />
+                            </button>
+                        </div>
+
+                        {/* Mobile quick drawer pills + Primary Turn Button */}
+                        <div className="dock-right-row">
+                            {isMobile && (
+                                <div className="mobile-sheet-pills">
+                                    <button type="button" className={drawerOpen && tab === 'trade' ? 'active' : ''} onClick={() => openDrawerTab('trade')}>Trade</button>
+                                    <button type="button" className={drawerOpen && tab === 'dev' ? 'active' : ''} onClick={() => openDrawerTab('dev')}>Cards{me?.devCardCount ? ` (${me.devCardCount})` : ''}</button>
+                                    <button
+                                        type="button"
+                                        className={`chat-btn-wrap ${drawerOpen && tab === 'log' ? 'active' : ''}`}
+                                        onClick={() => openDrawerTab('log')}
+                                    >
+                                        Chat
+                                        {hasUnreadChat && <span className="chat-unread-dot" aria-label="Unread messages" />}
+                                    </button>
+                                </div>
+                            )}
+
+                            {needOrderRoll ? (
+                                <button type="button" className="primary-turn-btn roll" disabled={acting} onClick={() => act({ type: 'RollForOrder' })}>
+                                    <DiceIcon size={20} />
+                                    <span>Roll</span>
+                                </button>
+                            ) : isMyTurn && game.phase === 'RollDice' ? (
+                                <button type="button" className="primary-turn-btn roll" disabled={acting} onClick={() => act({ type: 'RollDice' })}>
+                                    <DieFace value={game.lastDie1 || 6} size={24} />
+                                    <span>Roll</span>
+                                </button>
+                            ) : isMyTurn && game.phase === 'MainTurn' ? (
+                                <button type="button" className="primary-turn-btn end" disabled={acting} onClick={() => { setBuildMode(null); act({ type: 'EndTurn' }); }}>
+                                    <span>End Turn</span>
+                                    <span className="turn-arrow">→</span>
+                                </button>
+                            ) : (
+                                <div className="waiting-turn-pill">
+                                    <span>{current?.name || 'Waiting'}</span>
+                                    <em>{isMyTurn ? game.phase : 'Acting…'}</em>
+                                </div>
+                            )}
+                        </div>
+                    </div>
+                </footer>
+            </div>
 
             {/* Roll for Turn Order Modal */}
             {game.phase === 'SetupRollOrder' && (

@@ -14,7 +14,8 @@ import {
     VolumeOnIcon,
     VolumeOffIcon,
     SunIcon,
-    MoonIcon
+    MoonIcon,
+    UserPlusIcon
 } from './Icons.jsx';
 import { isMuted, toggleMute, playVictory, playDefeat } from '../sound.js';
 import { getResolvedTheme, toggleTheme } from '../theme.js';
@@ -66,7 +67,7 @@ function rankOrdinal(rank) {
     return `${rank}TH`;
 }
 
-export default function ScoreboardView({ game, onRematch, onLeave, onViewBoard }) {
+export default function ScoreboardView({ game, user, onRematch, onLeave, onViewBoard, onCreateAccount }) {
     const [muted, setMutedState] = useState(() => isMuted());
     const [resolvedTheme, setResolvedTheme] = useState(() => getResolvedTheme());
     const [rematching, setRematching] = useState(false);
@@ -324,6 +325,27 @@ export default function ScoreboardView({ game, onRematch, onLeave, onViewBoard }
                         <span>Return to Lobby</span>
                     </button>
                 </section>
+
+                {user?.isGuest && onCreateAccount && (
+                    <section className="podium-guest-banner" aria-label="Save Your Career Stats">
+                        <div className="podium-guest-copy">
+                            <span className="podium-guest-emblem" aria-hidden="true">
+                                <CrownIcon size={20} />
+                            </span>
+                            <p className="podium-guest-text">
+                                <strong>Playing as Guest</strong> — Create a free account to save your career stats, earn medals, and play with friends!
+                            </p>
+                        </div>
+                        <button
+                            type="button"
+                            className="btn-amber podium-guest-cta"
+                            onClick={onCreateAccount}
+                        >
+                            <UserPlusIcon size={16} />
+                            <span>Create Free Account</span>
+                        </button>
+                    </section>
+                )}
 
                 <section className="scoreboard-highlights" aria-label="Match Highlights">
                     <div className="highlight-card">

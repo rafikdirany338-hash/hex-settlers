@@ -35,7 +35,264 @@
 }
 
 .board-svg {
+    position: relative;
+    z-index: 1;
     forced-color-adjust: none;
+}
+
+/* ----- 0. Board Seasons / Visual Themes (Sunlit, Autumn, Moonlit, Winter) ----- */
+.board-pane.board-theme-sunlit,
+.board-pane.board-theme-autumn,
+.board-pane.board-theme-moonlit,
+.board-pane.board-theme-winter {
+    background:
+        radial-gradient(ellipse at var(--board-sheen-pos, 32% 18%), var(--board-ocean-sheen) 0%, transparent 56%),
+        radial-gradient(circle at 46% 38%, var(--board-ocean-top) 0%, var(--board-ocean-mid) 56%, var(--board-ocean-deep) 100%);
+    transition: background 0.35s ease;
+}
+
+.board-pane.board-theme-sunlit {
+    --board-ocean-top: #165e7a;
+    --board-ocean-mid: #0b3147;
+    --board-ocean-deep: #061826;
+    --board-ocean-sheen: rgba(125, 226, 244, 0.14);
+    --board-sheen-pos: 32% 18%;
+    --fx-wave-stroke: #a5eef9;
+}
+
+.board-pane.board-theme-autumn {
+    --board-ocean-top: #14525c;
+    --board-ocean-mid: #0a2e36;
+    --board-ocean-deep: #05161c;
+    --board-ocean-sheen: rgba(245, 166, 62, 0.2);
+    --board-sheen-pos: 24% 16%;
+    --fx-wave-stroke: #b5e4dd;
+    --fx-reef-opacity: 0.32;
+}
+
+.board-pane.board-theme-moonlit {
+    --board-ocean-top: #20325e;
+    --board-ocean-mid: #101d3b;
+    --board-ocean-deep: #070d1f;
+    --board-ocean-sheen: rgba(191, 219, 254, 0.18);
+    --board-sheen-pos: 74% 16%;
+    --fx-wave-stroke: #bed8fc;
+    --fx-reef-opacity: 0.3;
+    --fx-plinth-shadow-opacity: 0.66;
+}
+
+.board-pane.board-theme-winter {
+    --board-ocean-top: #2f6c8f;
+    --board-ocean-mid: #194360;
+    --board-ocean-deep: #0c2336;
+    --board-ocean-sheen: rgba(224, 242, 254, 0.22);
+    --board-sheen-pos: 50% 14%;
+    --fx-wave-stroke: #e0f4ff;
+    --fx-reef-opacity: 0.38;
+}
+
+:root[data-theme="dark"] .board-pane.board-theme-sunlit {
+    --board-ocean-top: #124a62;
+    --board-ocean-mid: #082638;
+    --board-ocean-deep: #04131e;
+    --board-ocean-sheen: rgba(94, 198, 224, 0.1);
+    --fx-wave-stroke: #7dd3e8;
+}
+
+:root[data-theme="dark"] .board-pane.board-theme-autumn {
+    --board-ocean-top: #10414a;
+    --board-ocean-mid: #07232b;
+    --board-ocean-deep: #041116;
+    --board-ocean-sheen: rgba(217, 132, 38, 0.14);
+    --fx-wave-stroke: #8cc9c2;
+}
+
+:root[data-theme="dark"] .board-pane.board-theme-moonlit {
+    --board-ocean-top: #18274a;
+    --board-ocean-mid: #0c152e;
+    --board-ocean-deep: #050917;
+    --board-ocean-sheen: rgba(165, 200, 250, 0.13);
+    --fx-wave-stroke: #9bc0f5;
+}
+
+:root[data-theme="dark"] .board-pane.board-theme-winter {
+    --board-ocean-top: #235473;
+    --board-ocean-mid: #12334a;
+    --board-ocean-deep: #081826;
+    --board-ocean-sheen: rgba(186, 230, 253, 0.15);
+    --fx-wave-stroke: #bae6fd;
+}
+
+@media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) .board-pane.board-theme-sunlit {
+        --board-ocean-top: #124a62;
+        --board-ocean-mid: #082638;
+        --board-ocean-deep: #04131e;
+        --board-ocean-sheen: rgba(94, 198, 224, 0.1);
+        --fx-wave-stroke: #7dd3e8;
+    }
+
+    :root:not([data-theme="light"]) .board-pane.board-theme-autumn {
+        --board-ocean-top: #10414a;
+        --board-ocean-mid: #07232b;
+        --board-ocean-deep: #041116;
+        --board-ocean-sheen: rgba(217, 132, 38, 0.14);
+        --fx-wave-stroke: #8cc9c2;
+    }
+
+    :root:not([data-theme="light"]) .board-pane.board-theme-moonlit {
+        --board-ocean-top: #18274a;
+        --board-ocean-mid: #0c152e;
+        --board-ocean-deep: #050917;
+        --board-ocean-sheen: rgba(165, 200, 250, 0.13);
+        --fx-wave-stroke: #9bc0f5;
+    }
+
+    :root:not([data-theme="light"]) .board-pane.board-theme-winter {
+        --board-ocean-top: #235473;
+        --board-ocean-mid: #12334a;
+        --board-ocean-deep: #081826;
+        --board-ocean-sheen: rgba(186, 230, 253, 0.15);
+        --fx-wave-stroke: #bae6fd;
+    }
+}
+
+/* Moonlit Harbor Lantern Glow & Starlight */
+.moonlit-star {
+    animation: fxMoonlitStar 4.2s ease-in-out infinite;
+    will-change: opacity;
+}
+
+@keyframes fxMoonlitStar {
+    0%,
+    100% {
+        opacity: 0.28;
+    }
+
+    50% {
+        opacity: 0.88;
+    }
+}
+
+.moonlit-lantern-glow {
+    animation: fxLanternGlow 3.6s ease-in-out infinite;
+    will-change: opacity;
+}
+
+@keyframes fxLanternGlow {
+    0%,
+    100% {
+        opacity: 0.72;
+    }
+
+    50% {
+        opacity: 1;
+    }
+}
+
+/* Winter Frost Non-Blocking Falling Snow Sparkles */
+.winter-snow-layer {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    pointer-events: none;
+    overflow: hidden;
+}
+
+.winter-snow-flake {
+    position: absolute;
+    top: -10px;
+    border-radius: 999px;
+    background: radial-gradient(circle, rgba(255, 255, 255, 0.96) 0%, rgba(224, 242, 254, 0.55) 65%, transparent 100%);
+    opacity: 0;
+    will-change: transform, opacity;
+    animation: fxWinterSnowFall var(--snow-dur, 12s) linear var(--snow-delay, 0s) infinite;
+}
+
+.winter-snow-flake--sparkle {
+    box-shadow: 0 0 6px rgba(224, 242, 254, 0.85);
+}
+
+@keyframes fxWinterSnowFall {
+    0% {
+        transform: translate3d(0px, -12px, 0) scale(0.75);
+        opacity: 0;
+    }
+
+    10% {
+        opacity: var(--snow-opacity, 0.6);
+    }
+
+    50% {
+        transform: translate3d(var(--snow-drift, 14px), 52vh, 0) scale(1);
+        opacity: var(--snow-opacity, 0.6);
+    }
+
+    88% {
+        opacity: var(--snow-opacity, 0.55);
+    }
+
+    100% {
+        transform: translate3d(calc(var(--snow-drift, 14px) * -0.45), 106vh, 0) scale(0.8);
+        opacity: 0;
+    }
+}
+
+/* ----- 0b. Settler Coach Recommended Vertex Aura & Pulsing Golden Star Badge ----- */
+.coach-aura-glow {
+    animation: fxCoachGlow 2.1s ease-in-out infinite;
+    will-change: opacity;
+}
+
+@keyframes fxCoachGlow {
+    0%,
+    100% {
+        opacity: 0.42;
+    }
+
+    50% {
+        opacity: 0.88;
+    }
+}
+
+.coach-aura-ring {
+    transform-origin: 0px 0px;
+    animation: fxCoachRingSpin 10s linear infinite;
+    will-change: transform, opacity;
+}
+
+@keyframes fxCoachRingSpin {
+    0% {
+        transform: rotate(0deg);
+        opacity: 0.82;
+    }
+
+    50% {
+        transform: rotate(180deg);
+        opacity: 1;
+    }
+
+    100% {
+        transform: rotate(360deg);
+        opacity: 0.82;
+    }
+}
+
+.coach-star-badge {
+    transform-origin: 0px 0px;
+    animation: fxCoachStarPulse 1.85s ease-in-out infinite;
+    will-change: transform;
+}
+
+@keyframes fxCoachStarPulse {
+    0%,
+    100% {
+        transform: scale(0.96);
+    }
+
+    50% {
+        transform: scale(1.13);
+    }
 }
 
 /* ----- 1. Ocean Atmosphere, Coastal Waves & Antique Compass Watermark ----- */
@@ -388,6 +645,46 @@
 
 /* ----- Reduced Motion Accessibility ----- */
 @media (prefers-reduced-motion: reduce) {
+    .board-pane.board-theme-sunlit,
+    .board-pane.board-theme-autumn,
+    .board-pane.board-theme-moonlit,
+    .board-pane.board-theme-winter {
+        transition: none !important;
+    }
+
+    .winter-snow-layer,
+    .winter-snow-flake {
+        animation: none !important;
+        display: none !important;
+    }
+
+    .moonlit-star {
+        animation: none !important;
+        opacity: 0.62;
+    }
+
+    .moonlit-lantern-glow {
+        animation: none !important;
+        opacity: 0.85;
+    }
+
+    .coach-aura-glow {
+        animation: none !important;
+        opacity: 0.62;
+    }
+
+    .coach-aura-ring {
+        animation: none !important;
+        transform: none;
+        opacity: 0.92;
+    }
+
+    .coach-star-badge {
+        animation: none !important;
+        transform: none;
+        opacity: 1;
+    }
+
     .ocean-wave-chevron,
     .ocean-wave-chevron--alt {
         animation: none !important;

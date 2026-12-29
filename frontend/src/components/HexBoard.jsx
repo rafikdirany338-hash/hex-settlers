@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { RES_META } from '../api.js';
+import { getBoardTheme } from '../boardTheme.js';
 import { ResourceIcon } from './Icons.jsx';
 import './board-fx.css';
 
@@ -13,6 +14,157 @@ const DUST_VECTORS = [
 ];
 
 const COMPASS_TICKS = Array.from({ length: 24 }, (_, i) => i * 15);
+
+const SEASON_PALETTES = {
+    sunlit: {
+        chartStroke: '#d9f4fb',
+        waveChevronStroke: '#caf2fa',
+        compassRing: '#f0d8a8',
+        compassDash: '#d8b97c',
+        compassLight: '#f7e4b6',
+        compassMid: '#e9cf98',
+        compassDark: '#b48d4a',
+        compassInterDark: '#a88446',
+        compassCore: '#0d2b3d',
+        compassNorth: '#f8ecd2',
+        reefFill: '#7fd8e8',
+        islandGlowColor: '#042436',
+        elevShadowFill: '#02111c',
+        plinthBase: '#1f1208',
+        plinthSide: ['#6e4b25', '#492e16', '#26160a'],
+        plinthRim: ['#a87e49', '#6a4722'],
+        sandEdge: '#a17840',
+        sandTop: ['#f5e4b8', '#e7cd95', '#d1ad69'],
+        hexBedFill: '#2a180b',
+        hexStroke: '#4f351e',
+        hexInnerStroke: 'rgba(255,248,225,0.3)',
+        terrainWash: null
+    },
+    autumn: {
+        chartStroke: '#f2dfb8',
+        waveChevronStroke: '#cfe8df',
+        compassRing: '#f3cb8f',
+        compassDash: '#d69755',
+        compassLight: '#fde3b4',
+        compassMid: '#e8b36c',
+        compassDark: '#a85a24',
+        compassInterDark: '#995020',
+        compassCore: '#142c30',
+        compassNorth: '#ffedd0',
+        reefFill: '#64bab2',
+        islandGlowColor: '#052226',
+        elevShadowFill: '#0c0c0d',
+        plinthBase: '#270f06',
+        plinthSide: ['#823819', '#56210d', '#2b1006'],
+        plinthRim: ['#cc7038', '#8a3e17'],
+        sandEdge: '#b85f2c',
+        sandTop: ['#f4d39f', '#e0a969', '#bf7a3e'],
+        hexBedFill: '#331407',
+        hexStroke: '#5c2a12',
+        hexInnerStroke: 'rgba(255,226,170,0.35)',
+        terrainWash: [
+            { offset: '0%', color: '#fde68a', opacity: 0.17 },
+            { offset: '48%', color: '#f59e0b', opacity: 0.2 },
+            { offset: '100%', color: '#b45309', opacity: 0.19 }
+        ]
+    },
+    moonlit: {
+        chartStroke: '#c9ddff',
+        waveChevronStroke: '#b8d3fc',
+        compassRing: '#d5e4fb',
+        compassDash: '#9bb5dc',
+        compassLight: '#eef5ff',
+        compassMid: '#c6daf7',
+        compassDark: '#6b85ad',
+        compassInterDark: '#5b749c',
+        compassCore: '#0c162e',
+        compassNorth: '#f1f6ff',
+        reefFill: '#78a5db',
+        islandGlowColor: '#02091a',
+        elevShadowFill: '#020512',
+        plinthBase: '#0a1020',
+        plinthSide: ['#314061', '#1e2842', '#0e1426'],
+        plinthRim: ['#748cb8', '#41557a'],
+        sandEdge: '#6079a3',
+        sandTop: ['#dce7f7', '#b5c8e3', '#8ba2c7'],
+        hexBedFill: '#0c1428',
+        hexStroke: '#22314f',
+        hexInnerStroke: 'rgba(214,234,255,0.36)',
+        terrainWash: [
+            { offset: '0%', color: '#bfdbfe', opacity: 0.14 },
+            { offset: '52%', color: '#1e3a8a', opacity: 0.24 },
+            { offset: '100%', color: '#0f172a', opacity: 0.3 }
+        ]
+    },
+    winter: {
+        chartStroke: '#e2f4ff',
+        waveChevronStroke: '#d4f0ff',
+        compassRing: '#e4f4ff',
+        compassDash: '#a6d2eb',
+        compassLight: '#f8fdff',
+        compassMid: '#cde9f8',
+        compassDark: '#6a9ab8',
+        compassInterDark: '#5a89a8',
+        compassCore: '#102d42',
+        compassNorth: '#f5fbff',
+        reefFill: '#bae6fd',
+        islandGlowColor: '#062033',
+        elevShadowFill: '#051524',
+        plinthBase: '#0f2336',
+        plinthSide: ['#4c7594', '#30526e', '#183045'],
+        plinthRim: ['#aad6ed', '#6b9dba'],
+        sandEdge: '#8abfdc',
+        sandTop: ['#f5fcff', '#dff1fc', '#b9dcf0'],
+        hexBedFill: '#17344a',
+        hexStroke: '#3b6585',
+        hexInnerStroke: 'rgba(240,249,255,0.54)',
+        terrainWash: [
+            { offset: '0%', color: '#ffffff', opacity: 0.27 },
+            { offset: '50%', color: '#e0f2fe', opacity: 0.17 },
+            { offset: '100%', color: '#7dd3fc', opacity: 0.13 }
+        ]
+    }
+};
+
+const MOONLIT_STARS = [
+    [-296, -238, 1.8, 0],
+    [-228, -284, 1.3, 1.4],
+    [-312, -112, 1.4, 2.6],
+    [252, -266, 2.0, 0.8],
+    [304, -172, 1.4, 2.1],
+    [194, -304, 1.3, 3.3],
+    [298, 188, 1.8, 1.1],
+    [244, 266, 1.5, 2.8],
+    [136, 302, 1.3, 0.5],
+    [-148, 304, 1.5, 2.3],
+    [-306, 98, 1.3, 1.7],
+    [314, 18, 1.5, 3.0]
+];
+
+const WINTER_SNOW_FLAKES = [
+    { left: 4, size: 3, dur: 11.5, delay: -2.1, drift: 16, opacity: 0.62, sparkle: false },
+    { left: 9, size: 4.2, dur: 14.2, delay: -8.4, drift: -14, opacity: 0.72, sparkle: true },
+    { left: 14, size: 2.5, dur: 9.8, delay: -5.3, drift: 12, opacity: 0.48, sparkle: false },
+    { left: 19, size: 3.4, dur: 12.6, delay: -11.0, drift: -18, opacity: 0.64, sparkle: false },
+    { left: 24, size: 4.4, dur: 15.0, delay: -3.7, drift: 15, opacity: 0.76, sparkle: true },
+    { left: 29, size: 2.4, dur: 10.4, delay: -7.9, drift: -10, opacity: 0.46, sparkle: false },
+    { left: 34, size: 3.2, dur: 13.1, delay: -1.4, drift: 14, opacity: 0.58, sparkle: false },
+    { left: 39, size: 3.8, dur: 11.8, delay: -9.6, drift: -16, opacity: 0.68, sparkle: true },
+    { left: 44, size: 2.6, dur: 9.4, delay: -4.5, drift: 11, opacity: 0.5, sparkle: false },
+    { left: 49, size: 3.4, dur: 13.8, delay: -12.2, drift: -13, opacity: 0.62, sparkle: false },
+    { left: 54, size: 4.2, dur: 14.6, delay: -6.1, drift: 18, opacity: 0.74, sparkle: true },
+    { left: 59, size: 2.4, dur: 10.2, delay: -2.9, drift: -12, opacity: 0.45, sparkle: false },
+    { left: 64, size: 3.3, dur: 12.4, delay: -10.3, drift: 15, opacity: 0.6, sparkle: false },
+    { left: 69, size: 4.0, dur: 13.9, delay: -4.8, drift: -17, opacity: 0.7, sparkle: true },
+    { left: 74, size: 2.6, dur: 9.6, delay: -8.7, drift: 12, opacity: 0.48, sparkle: false },
+    { left: 79, size: 3.5, dur: 12.9, delay: -1.8, drift: -14, opacity: 0.64, sparkle: false },
+    { left: 84, size: 4.3, dur: 15.2, delay: -7.1, drift: 16, opacity: 0.74, sparkle: true },
+    { left: 89, size: 2.5, dur: 10.7, delay: -11.5, drift: -11, opacity: 0.5, sparkle: false },
+    { left: 93, size: 3.2, dur: 12.1, delay: -3.4, drift: 13, opacity: 0.6, sparkle: false },
+    { left: 97, size: 3.8, dur: 13.4, delay: -9.1, drift: -15, opacity: 0.66, sparkle: true },
+    { left: 22, size: 2.2, dur: 11.0, delay: -6.6, drift: 9, opacity: 0.42, sparkle: false },
+    { left: 72, size: 2.3, dur: 10.9, delay: -0.9, drift: -9, opacity: 0.44, sparkle: false }
+];
 
 const HARBOR_RATIO = {
     Any3To1: '3:1',
@@ -204,8 +356,9 @@ function phaseInstruction(game, buildMode, isMyTurn, pending) {
 }
 
 export default function HexBoard({
-    game, buildMode, onVertexClick, onEdgeClick, onHexClick
+    game, buildMode, onVertexClick, onEdgeClick, onHexClick, coachVertexIds = []
 }) {
+    const [boardTheme, setBoardThemeState] = useState(() => getBoardTheme());
     const [zoom, setZoom] = useState(1);
     const [pan, setPan] = useState({ x: 0, y: 0 });
     const [pending, setPending] = useState(null); // { kind: 'vertex'|'city'|'edge'|'hex', id: number }
@@ -213,6 +366,26 @@ export default function HexBoard({
     const [rollGlow, setRollGlow] = useState(null); // { seq: number, hexIds: Set<number> }
     const [highlightAction, setHighlightAction] = useState(null);
     const [robberMoveSeq, setRobberMoveSeq] = useState(0);
+
+    // Keep board season in sync with boardTheme.js events & cross-tab storage updates
+    useEffect(() => {
+        const handleThemeChange = (ev) => {
+            if (ev?.type === 'hexsettlers-board-theme-change' && typeof ev.detail === 'string' && SEASON_PALETTES[ev.detail]) {
+                setBoardThemeState(ev.detail);
+                return;
+            }
+            if (ev?.type === 'storage' && ev.key && ev.key !== 'hexsettlers_board_theme') {
+                return;
+            }
+            setBoardThemeState(getBoardTheme());
+        };
+        window.addEventListener('hexsettlers-board-theme-change', handleThemeChange);
+        window.addEventListener('storage', handleThemeChange);
+        return () => {
+            window.removeEventListener('hexsettlers-board-theme-change', handleThemeChange);
+            window.removeEventListener('storage', handleThemeChange);
+        };
+    }, []);
 
     const pointersRef = useRef(new Map());
     const capturedRef = useRef(new Set());
@@ -413,6 +586,11 @@ export default function HexBoard({
     const validHexSet = new Set(
         isMyTurn && game.phase === 'MoveRobber' ? game.validRobberHexIds : []
     );
+    const coachVertSet = new Set(Array.isArray(coachVertexIds) ? coachVertexIds : []);
+    const activeTheme = SEASON_PALETTES[boardTheme] ? boardTheme : 'sunlit';
+    const palette = SEASON_PALETTES[activeTheme];
+    const isMoonlit = activeTheme === 'moonlit';
+    const isWinter = activeTheme === 'winter';
 
     function commitPending(target) {
         if (!target) return;
@@ -556,7 +734,7 @@ export default function HexBoard({
 
     return (
         <div
-            className="board-pane"
+            className={`board-pane board-theme-${activeTheme}`}
             onWheel={onWheel}
             onPointerDown={onPointerDown}
             onPointerMove={onPointerMove}
@@ -564,6 +742,26 @@ export default function HexBoard({
             onPointerCancel={onPointerUp}
             onClick={onOceanClick}
         >
+            {/* Subtle non-blocking falling snow sparkles for Winter Frost (hidden under reduced-motion) */}
+            {isWinter && (
+                <div className="winter-snow-layer" aria-hidden="true">
+                    {WINTER_SNOW_FLAKES.map((f, idx) => (
+                        <span
+                            key={idx}
+                            className={`winter-snow-flake ${f.sparkle ? 'winter-snow-flake--sparkle' : ''}`}
+                            style={{
+                                left: `${f.left}%`,
+                                width: `${f.size}px`,
+                                height: `${f.size}px`,
+                                '--snow-dur': `${f.dur}s`,
+                                '--snow-delay': `${f.delay}s`,
+                                '--snow-drift': `${f.drift}px`,
+                                '--snow-opacity': f.opacity
+                            }}
+                        />
+                    ))}
+                </div>
+            )}
             {/* Subtle ocean phase ribbon */}
             <div className={`phase-ribbon ${isMyTurn ? 'my-turn' : ''} ${pending ? 'confirming' : ''}`}>
                 <span className="phase-ribbon-dot" />
@@ -620,19 +818,36 @@ export default function HexBoard({
                         <stop offset="100%" stopColor="#f4ece0" />
                     </radialGradient>
                     <linearGradient id="plinthSideGrad" gradientUnits="userSpaceOnUse" x1="0" y1="-250" x2="0" y2="260">
-                        <stop offset="0%" stopColor="#6e4b25" />
-                        <stop offset="55%" stopColor="#492e16" />
-                        <stop offset="100%" stopColor="#26160a" />
+                        <stop offset="0%" stopColor={palette.plinthSide[0]} />
+                        <stop offset="55%" stopColor={palette.plinthSide[1]} />
+                        <stop offset="100%" stopColor={palette.plinthSide[2]} />
                     </linearGradient>
                     <linearGradient id="plinthRimGrad" gradientUnits="userSpaceOnUse" x1="0" y1="-250" x2="0" y2="260">
-                        <stop offset="0%" stopColor="#a87e49" />
-                        <stop offset="100%" stopColor="#6a4722" />
+                        <stop offset="0%" stopColor={palette.plinthRim[0]} />
+                        <stop offset="100%" stopColor={palette.plinthRim[1]} />
                     </linearGradient>
                     <linearGradient id="sandTopGrad" gradientUnits="userSpaceOnUse" x1="0" y1="-245" x2="0" y2="255">
-                        <stop offset="0%" stopColor="#f5e4b8" />
-                        <stop offset="55%" stopColor="#e7cd95" />
-                        <stop offset="100%" stopColor="#d1ad69" />
+                        <stop offset="0%" stopColor={palette.sandTop[0]} />
+                        <stop offset="55%" stopColor={palette.sandTop[1]} />
+                        <stop offset="100%" stopColor={palette.sandTop[2]} />
                     </linearGradient>
+                    {palette.terrainWash && (
+                        <linearGradient id="seasonTerrainWash" x1="0" y1="0" x2="1" y2="1">
+                            {palette.terrainWash.map((s) => (
+                                <stop key={s.offset} offset={s.offset} stopColor={s.color} stopOpacity={s.opacity} />
+                            ))}
+                        </linearGradient>
+                    )}
+                    <radialGradient id="moonlitLanternGlow" cx="50%" cy="50%" r="50%">
+                        <stop offset="0%" stopColor="#fef08a" stopOpacity="0.62" />
+                        <stop offset="52%" stopColor="#f59e0b" stopOpacity="0.28" />
+                        <stop offset="100%" stopColor="#f59e0b" stopOpacity="0" />
+                    </radialGradient>
+                    <radialGradient id="coachAuraGrad" cx="50%" cy="50%" r="50%">
+                        <stop offset="0%" stopColor="#fef08a" stopOpacity="0.48" />
+                        <stop offset="58%" stopColor="#fbbf24" stopOpacity="0.22" />
+                        <stop offset="100%" stopColor="#f59e0b" stopOpacity="0" />
+                    </radialGradient>
                     <radialGradient id="hexGoldGlow" cx="50%" cy="46%" r="60%">
                         <stop offset="0%" stopColor="#fff9c4" stopOpacity="0.56" />
                         <stop offset="58%" stopColor="#facc15" stopOpacity="0.3" />
@@ -652,7 +867,7 @@ export default function HexBoard({
                         <feDropShadow dx="0" dy="2.2" stdDeviation="1.8" floodColor="#100904" floodOpacity="0.55" />
                     </filter>
                     <filter id="islandGlow" x="-15%" y="-15%" width="130%" height="130%">
-                        <feDropShadow dx="0" dy="8" stdDeviation="10" floodColor="#042436" floodOpacity="0.45" />
+                        <feDropShadow dx="0" dy="8" stdDeviation="10" floodColor={palette.islandGlowColor} floodOpacity="0.45" />
                     </filter>
                     <filter id="islandElevationShadow" x="-20%" y="-20%" width="140%" height="140%">
                         <feGaussianBlur in="SourceGraphic" stdDeviation="8.5" />
@@ -669,8 +884,8 @@ export default function HexBoard({
 
                 {/* Decorative Nautical Chart Rings & Drifting Ocean Waves */}
                 <g className="ocean-chart-layer" pointerEvents="none">
-                    <circle cx="0" cy="0" r="295" fill="none" stroke="#d9f4fb" strokeWidth="1" strokeDasharray="8 10" />
-                    <circle cx="0" cy="0" r="326" fill="none" stroke="#d9f4fb" strokeWidth="0.9" />
+                    <circle cx="0" cy="0" r="295" fill="none" stroke={palette.chartStroke} strokeWidth="1" strokeDasharray="8 10" />
+                    <circle cx="0" cy="0" r="326" fill="none" stroke={palette.chartStroke} strokeWidth="0.9" />
                     {[0, 45, 90, 135].map((deg) => (
                         <line
                             key={`rhumb-${deg}`}
@@ -678,7 +893,7 @@ export default function HexBoard({
                             y1="0"
                             x2="332"
                             y2="0"
-                            stroke="#d9f4fb"
+                            stroke={palette.chartStroke}
                             strokeWidth="0.6"
                             opacity="0.32"
                             transform={`rotate(${deg})`}
@@ -690,18 +905,35 @@ export default function HexBoard({
                             className={`ocean-wave-chevron ${idx % 2 === 1 ? 'ocean-wave-chevron--alt' : ''}`}
                             d={`M${wx - 18},${wy} Q${wx - 9},${wy - 5} ${wx},${wy} T${wx + 18},${wy}`}
                             fill="none"
-                            stroke="#caf2fa"
+                            stroke={palette.waveChevronStroke}
                             strokeWidth="1.8"
                             strokeLinecap="round"
                         />
                     ))}
                 </g>
 
+                {/* Moonlit Harbor Starlight Glints */}
+                {isMoonlit && (
+                    <g className="moonlit-stars-layer" pointerEvents="none">
+                        {MOONLIT_STARS.map(([sx, sy, r, delay], idx) => (
+                            <circle
+                                key={`mstar-${idx}`}
+                                cx={sx}
+                                cy={sy}
+                                r={r}
+                                fill="#e0eeff"
+                                className="moonlit-star"
+                                style={{ animationDelay: `${delay}s` }}
+                            />
+                        ))}
+                    </g>
+                )}
+
                 {/* Antique Cartographer Compass Rose Watermark (Lower-Left Ocean Corner) */}
                 <g className="compass-rose-watermark" transform="translate(-266, 248) scale(0.76)" pointerEvents="none">
-                    <circle r="44" fill="none" stroke="#f0d8a8" strokeWidth="1.25" />
-                    <circle r="38" fill="none" stroke="#f0d8a8" strokeWidth="0.85" />
-                    <circle r="32" fill="none" stroke="#d8b97c" strokeWidth="0.8" strokeDasharray="2.5 3.5" />
+                    <circle r="44" fill="none" stroke={palette.compassRing} strokeWidth="1.25" />
+                    <circle r="38" fill="none" stroke={palette.compassRing} strokeWidth="0.85" />
+                    <circle r="32" fill="none" stroke={palette.compassDash} strokeWidth="0.8" strokeDasharray="2.5 3.5" />
                     {COMPASS_TICKS.map((deg) => {
                         const major = deg % 90 === 0;
                         const mid = deg % 45 === 0;
@@ -713,7 +945,7 @@ export default function HexBoard({
                                 y1={-44}
                                 x2="0"
                                 y2={-inner}
-                                stroke="#f0d8a8"
+                                stroke={palette.compassRing}
                                 strokeWidth={major ? 1.4 : mid ? 1.05 : 0.7}
                                 transform={`rotate(${deg})`}
                             />
@@ -722,23 +954,23 @@ export default function HexBoard({
                     {/* Intercardinal points (NE, SE, SW, NW) */}
                     {[45, 135, 225, 315].map((deg) => (
                         <g key={`ic-${deg}`} transform={`rotate(${deg})`}>
-                            <polygon points="0,-29 3.6,-5.5 0,0" fill="#e9cf98" opacity="0.85" />
-                            <polygon points="0,-29 -3.6,-5.5 0,0" fill="#a88446" opacity="0.85" />
+                            <polygon points="0,-29 3.6,-5.5 0,0" fill={palette.compassMid} opacity="0.85" />
+                            <polygon points="0,-29 -3.6,-5.5 0,0" fill={palette.compassInterDark} opacity="0.85" />
                         </g>
                     ))}
                     {/* Major cardinal points (N, E, S, W) with engraved light/shadow facets */}
                     {[0, 90, 180, 270].map((deg) => (
                         <g key={`card-${deg}`} transform={`rotate(${deg})`}>
-                            <polygon points="0,-43 6.2,-7.5 0,0" fill="#f7e4b6" />
-                            <polygon points="0,-43 -6.2,-7.5 0,0" fill="#b48d4a" />
+                            <polygon points="0,-43 6.2,-7.5 0,0" fill={palette.compassLight} />
+                            <polygon points="0,-43 -6.2,-7.5 0,0" fill={palette.compassDark} />
                         </g>
                     ))}
-                    <circle r="6" fill="#0d2b3d" stroke="#f0d8a8" strokeWidth="1.3" />
-                    <circle r="2.6" fill="#f7e4b6" />
-                    <text y="-49" textAnchor="middle" fontSize="11.5" fontWeight="800" fill="#f8ecd2" fontFamily="Cinzel, Georgia, serif">N</text>
-                    <text x="51" y="4" textAnchor="middle" fontSize="9.5" fontWeight="700" fill="#e9cf98" fontFamily="Cinzel, Georgia, serif">E</text>
-                    <text y="57" textAnchor="middle" fontSize="9.5" fontWeight="700" fill="#e9cf98" fontFamily="Cinzel, Georgia, serif">S</text>
-                    <text x="-52" y="4" textAnchor="middle" fontSize="9.5" fontWeight="700" fill="#e9cf98" fontFamily="Cinzel, Georgia, serif">W</text>
+                    <circle r="6" fill={palette.compassCore} stroke={palette.compassRing} strokeWidth="1.3" />
+                    <circle r="2.6" fill={palette.compassLight} />
+                    <text y="-49" textAnchor="middle" fontSize="11.5" fontWeight="800" fill={palette.compassNorth} fontFamily="Cinzel, Georgia, serif">N</text>
+                    <text x="51" y="4" textAnchor="middle" fontSize="9.5" fontWeight="700" fill={palette.compassMid} fontFamily="Cinzel, Georgia, serif">E</text>
+                    <text y="57" textAnchor="middle" fontSize="9.5" fontWeight="700" fill={palette.compassMid} fontFamily="Cinzel, Georgia, serif">S</text>
+                    <text x="-52" y="4" textAnchor="middle" fontSize="9.5" fontWeight="700" fill={palette.compassMid} fontFamily="Cinzel, Georgia, serif">W</text>
                 </g>
 
                 {/* Animated Coastal Wave Rings & Shallow Reef Halo */}
@@ -762,14 +994,14 @@ export default function HexBoard({
                 </g>
                 <g className="coastal-reef-halo" filter="url(#islandGlow)" pointerEvents="none">
                     {game.hexes.map((h) => (
-                        <polygon key={`foam-${h.id}`} points={expandPolygon(h.polygon, h.centerX, h.centerY, 1.18)} fill="#7fd8e8" />
+                        <polygon key={`foam-${h.id}`} points={expandPolygon(h.polygon, h.centerX, h.centerY, 1.18)} fill={palette.reefFill} />
                     ))}
                 </g>
 
                 {/* 2.5D Carved-Board Elevation Shadow & Bevel Plinth */}
                 <g className="island-elevation-shadow" transform="translate(0, 15)" filter="url(#islandElevationShadow)" pointerEvents="none">
                     {game.hexes.map((h) => (
-                        <polygon key={`elev-shadow-${h.id}`} points={expandPolygon(h.polygon, h.centerX, h.centerY, 1.11)} fill="#02111c" />
+                        <polygon key={`elev-shadow-${h.id}`} points={expandPolygon(h.polygon, h.centerX, h.centerY, 1.11)} fill={palette.elevShadowFill} />
                     ))}
                 </g>
                 <g transform="translate(0, 9.5)" pointerEvents="none">
@@ -777,7 +1009,7 @@ export default function HexBoard({
                         <polygon
                             key={`plinth-base-${h.id}`}
                             points={expandPolygon(h.polygon, h.centerX, h.centerY, 1.102)}
-                            fill="#1f1208"
+                            fill={palette.plinthBase}
                         />
                     ))}
                 </g>
@@ -804,7 +1036,7 @@ export default function HexBoard({
                         <polygon
                             key={`sand-edge-${h.id}`}
                             points={expandPolygon(h.polygon, h.centerX, h.centerY, 1.095)}
-                            fill="#a17840"
+                            fill={palette.sandEdge}
                         />
                     ))}
                 </g>
@@ -819,7 +1051,7 @@ export default function HexBoard({
                 </g>
                 <g transform="translate(0, 2.2)" opacity="0.34" pointerEvents="none">
                     {game.hexes.map((h) => (
-                        <polygon key={`hex-bed-${h.id}`} points={expandPolygon(h.polygon, h.centerX, h.centerY, 1.015)} fill="#2a180b" />
+                        <polygon key={`hex-bed-${h.id}`} points={expandPolygon(h.polygon, h.centerX, h.centerY, 1.015)} fill={palette.hexBedFill} />
                     ))}
                 </g>
 
@@ -835,16 +1067,41 @@ export default function HexBoard({
                             <line x1={va.x} y1={va.y} x2={hb.badgeX} y2={hb.badgeY} stroke="#b68652" strokeWidth="3.8" strokeLinecap="round" strokeDasharray="5 3" />
                             <line x1={vb.x} y1={vb.y} x2={hb.badgeX} y2={hb.badgeY} stroke="#3b2416" strokeWidth="7" strokeLinecap="round" />
                             <line x1={vb.x} y1={vb.y} x2={hb.badgeX} y2={hb.badgeY} stroke="#b68652" strokeWidth="3.8" strokeLinecap="round" strokeDasharray="5 3" />
-                            <g transform={`translate(${hb.badgeX}, ${hb.badgeY})`} filter="url(#pieceShadow)">
-                                <circle r="19" fill="#f7ebd2" stroke="#3b2416" strokeWidth="2.4" />
-                                <circle r="15.5" fill="none" stroke={ringCol} strokeWidth="2.4" />
-                                <g transform="translate(-10, -13)">
-                                    <ResourceIcon type={isGeneric ? 'Any' : hb.type} size={20} />
+                            <g transform={`translate(${hb.badgeX}, ${hb.badgeY})`}>
+                                {isMoonlit && (
+                                    <circle
+                                        r="27"
+                                        fill="url(#moonlitLanternGlow)"
+                                        className="moonlit-lantern-glow"
+                                        pointerEvents="none"
+                                    />
+                                )}
+                                <g filter="url(#pieceShadow)">
+                                    <circle
+                                        r="19"
+                                        fill="#f7ebd2"
+                                        stroke={isMoonlit ? '#f59e0b' : '#3b2416'}
+                                        strokeWidth={isMoonlit ? 2.6 : 2.4}
+                                    />
+                                    {isMoonlit && (
+                                        <circle
+                                            r="20.6"
+                                            fill="none"
+                                            stroke="#fde68a"
+                                            strokeOpacity="0.6"
+                                            strokeWidth="1.2"
+                                            pointerEvents="none"
+                                        />
+                                    )}
+                                    <circle r="15.5" fill="none" stroke={ringCol} strokeWidth="2.4" />
+                                    <g transform="translate(-10, -13)">
+                                        <ResourceIcon type={isGeneric ? 'Any' : hb.type} size={20} />
+                                    </g>
+                                    <rect x="-13" y="5.5" width="26" height="12" rx="4" fill="#141c24" stroke={ringCol} strokeWidth="1.4" />
+                                    <text y="14.5" textAnchor="middle" fontSize="9" fontWeight="800" fill="#ffffff" fontFamily="Plus Jakarta Sans, system-ui, sans-serif">
+                                        {HARBOR_RATIO[hb.type]}
+                                    </text>
                                 </g>
-                                <rect x="-13" y="5.5" width="26" height="12" rx="4" fill="#141c24" stroke={ringCol} strokeWidth="1.4" />
-                                <text y="14.5" textAnchor="middle" fontSize="9" fontWeight="800" fill="#ffffff" fontFamily="Plus Jakarta Sans, system-ui, sans-serif">
-                                    {HARBOR_RATIO[hb.type]}
-                                </text>
                             </g>
                         </g>
                     );
@@ -874,13 +1131,16 @@ export default function HexBoard({
                             onClick={(ev) => { if (canRob) handleTargetTap('hex', h.id, ev); }}
                             style={{ cursor: canRob ? 'pointer' : 'default' }}
                         >
-                            <polygon points={pts} fill={`url(#hex${h.terrain})`} stroke="#4f351e" strokeWidth="2.8" strokeLinejoin="round" />
+                            <polygon points={pts} fill={`url(#hex${h.terrain})`} stroke={palette.hexStroke} strokeWidth="2.8" strokeLinejoin="round" />
 
                             <g clipPath={`url(#hex-clip-${h.id})`}>
                                 <TerrainArt terrain={h.terrain} cx={h.centerX} cy={h.centerY} id={h.id} />
+                                {palette.terrainWash && (
+                                    <polygon points={pts} fill="url(#seasonTerrainWash)" pointerEvents="none" />
+                                )}
                             </g>
 
-                            <polygon points={innerPts} fill="none" stroke="rgba(255,248,225,0.3)" strokeWidth="1.6" strokeLinejoin="round" pointerEvents="none" />
+                            <polygon points={innerPts} fill="none" stroke={palette.hexInnerStroke} strokeWidth="1.6" strokeLinejoin="round" pointerEvents="none" />
 
                             {isRollPulsing && (
                                 <g key={`roll-glow-${rollGlow.seq}-${h.id}`} className="hex-roll-pulse" pointerEvents="none">
@@ -1035,11 +1295,20 @@ export default function HexBoard({
                     const clickableCity = validCitySet.has(v.id);
                     const kind = clickableCity ? 'city' : 'vertex';
                     const isPendingVert = pending && pending.kind === kind && pending.id === v.id;
+                    const isCoachSpot = coachVertSet.has(v.id) && (clickableSettle || clickableCity);
                     const isNewPiece = highlightAction?.vertexId === v.id;
                     const col = v.ownerSeat !== null ? OWNER_COLOR(game.players, v.ownerSeat) : null;
 
                     return (
                         <g key={v.id} transform={`translate(${v.x}, ${v.y})`}>
+                            {col && isMoonlit && (
+                                <circle
+                                    r={v.isCity ? 24 : 19}
+                                    fill="url(#moonlitLanternGlow)"
+                                    className="moonlit-lantern-glow"
+                                    pointerEvents="none"
+                                />
+                            )}
                             {col && isNewPiece && (
                                 <g key={`vert-dust-${highlightAction.sequence ?? v.id}`} pointerEvents="none">
                                     <circle r="11" fill="none" stroke="#fef3c7" strokeWidth="2.6" className="piece-impact-ring" />
@@ -1059,23 +1328,61 @@ export default function HexBoard({
                             {col && !v.isCity && (
                                 <g className={isNewPiece ? 'piece-drop-in' : undefined}>
                                     <g filter="url(#pieceShadow)">
+                                        {isMoonlit && (
+                                            <polygon
+                                                points="0,-13.5 11,-4 11,10.5 -11,10.5 -11,-4"
+                                                fill="none"
+                                                stroke="#fcd34d"
+                                                strokeOpacity="0.72"
+                                                strokeWidth="4.4"
+                                                strokeLinejoin="round"
+                                            />
+                                        )}
                                         <polygon points="0,-13.5 11,-4 11,10.5 -11,10.5 -11,-4" fill={col} stroke="#23150a" strokeWidth="2.3" strokeLinejoin="round" />
                                         <polygon points="0,-13.5 11,-4 0,-4" fill="#000" opacity="0.2" />
                                         <line x1="-8" y1="-3" x2="-1" y2="-9.5" stroke="#fff" strokeOpacity="0.4" strokeWidth="1.5" strokeLinecap="round" />
-                                        <rect x="-2.8" y="3" width="5.6" height="7.5" rx="0.8" fill="#23150a" opacity="0.32" />
+                                        <rect x="-2.8" y="3" width="5.6" height="7.5" rx="0.8" fill={isMoonlit ? '#fde68a' : '#23150a'} opacity={isMoonlit ? 0.9 : 0.32} />
                                     </g>
                                 </g>
                             )}
                             {col && v.isCity && (
                                 <g className={isNewPiece ? 'piece-drop-in' : undefined}>
                                     <g filter="url(#pieceShadow)">
+                                        {isMoonlit && (
+                                            <polygon
+                                                points="-14.5,11.5 -14.5,-2.5 -4,-2.5 -4,-13 5,-20 14,-13 14,11.5"
+                                                fill="none"
+                                                stroke="#fcd34d"
+                                                strokeOpacity="0.75"
+                                                strokeWidth="4.6"
+                                                strokeLinejoin="round"
+                                            />
+                                        )}
                                         <polygon points="-14.5,11.5 -14.5,-2.5 -4,-2.5 -4,-13 5,-20 14,-13 14,11.5" fill={col} stroke="#23150a" strokeWidth="2.4" strokeLinejoin="round" />
                                         <polygon points="5,-20 14,-13 14,11.5 5,11.5" fill="#000" opacity="0.2" />
                                         <line x1="-12" y1="-0.5" x2="-5" y2="-0.5" stroke="#fff" strokeOpacity="0.35" strokeWidth="1.4" />
-                                        <rect x="-10" y="3" width="5" height="4.5" rx="0.6" fill="#fef3c7" opacity="0.65" />
-                                        <rect x="2.5" y="4" width="5.5" height="7.5" rx="0.8" fill="#23150a" opacity="0.35" />
-                                        <circle cx="5" cy="-12" r="2.2" fill="#fef3c7" opacity="0.7" />
+                                        <rect x="-10" y="3" width="5" height="4.5" rx="0.6" fill={isMoonlit ? '#fde68a' : '#fef3c7'} opacity={isMoonlit ? 0.95 : 0.65} />
+                                        <rect x="2.5" y="4" width="5.5" height="7.5" rx="0.8" fill={isMoonlit ? '#fde68a' : '#23150a'} opacity={isMoonlit ? 0.88 : 0.35} />
+                                        <circle cx="5" cy="-12" r="2.2" fill={isMoonlit ? '#fde68a' : '#fef3c7'} opacity={isMoonlit ? 0.98 : 0.7} />
                                     </g>
+                                </g>
+                            )}
+                            {isCoachSpot && !isPendingVert && (
+                                <g className="coach-spot-aura" pointerEvents="none">
+                                    <circle
+                                        r={clickableCity ? 27 : 22}
+                                        fill="url(#coachAuraGrad)"
+                                        className="coach-aura-glow"
+                                    />
+                                    <circle
+                                        r={clickableCity ? 23 : 18.5}
+                                        fill="none"
+                                        stroke="#fde047"
+                                        strokeWidth="2.2"
+                                        strokeDasharray="5 4"
+                                        strokeLinecap="round"
+                                        className="coach-aura-ring"
+                                    />
                                 </g>
                             )}
                             {(clickableSettle || clickableCity) && (
@@ -1101,6 +1408,20 @@ export default function HexBoard({
                                     )}
                                     {/* Generous mobile touch hit area */}
                                     <circle r="27" fill="transparent" />
+                                </g>
+                            )}
+                            {isCoachSpot && (
+                                <g transform={isPendingVert ? 'translate(16, -16)' : 'translate(14, -14)'} pointerEvents="none">
+                                    <g className="coach-star-badge" filter="url(#pieceShadow)">
+                                        <circle r="8.5" fill="#16202e" stroke="#fbbf24" strokeWidth="1.65" />
+                                        <polygon
+                                            points="0,-5.4 1.55,-1.85 5.4,-1.65 2.4,0.8 3.35,4.6 0,2.55 -3.35,4.6 -2.4,0.8 -5.4,-1.65 -1.55,-1.85"
+                                            fill="#fde047"
+                                            stroke="#92400e"
+                                            strokeWidth="0.55"
+                                            strokeLinejoin="round"
+                                        />
+                                    </g>
                                 </g>
                             )}
                         </g>

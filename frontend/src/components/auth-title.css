@@ -1,0 +1,986 @@
+/* ===== ANIMATED COASTAL ISLAND TITLE SCREEN ===== */
+
+.auth-stage.title-stage {
+    position: relative;
+    flex: 1;
+    width: 100%;
+    max-width: 100%;
+    min-height: 100vh;
+    min-height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 1.5rem 1rem 2rem;
+    background: transparent;
+    overflow-x: hidden;
+    overflow-y: auto;
+    isolation: isolate;
+}
+
+/* --- Fixed Living Vista Backdrop --- */
+.title-vista-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    overflow: hidden;
+    pointer-events: none;
+    background: linear-gradient(
+        180deg,
+        #0c3b57 0%,
+        #195e7d 28%,
+        #3a8aa3 48%,
+        #d89d4c 66%,
+        #f0c574 75%,
+        #14506a 76.5%,
+        #0b3248 88%,
+        #061c2c 100%
+    );
+    transition: background 0.5s ease;
+}
+
+:root[data-theme="dark"] .title-vista-backdrop {
+    background: linear-gradient(
+        180deg,
+        #040b15 0%,
+        #091a2e 28%,
+        #102c46 52%,
+        #19405d 70%,
+        #1e4b69 75.5%,
+        #0a2538 77%,
+        #061827 89%,
+        #030c15 100%
+    );
+}
+
+@media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) .title-vista-backdrop {
+        background: linear-gradient(
+            180deg,
+            #040b15 0%,
+            #091a2e 28%,
+            #102c46 52%,
+            #19405d 70%,
+            #1e4b69 75.5%,
+            #0a2538 77%,
+            #061827 89%,
+            #030c15 100%
+        );
+    }
+}
+
+/* Soft cartographic compass rings etched faintly into the upper sky */
+.title-sky-compass {
+    position: absolute;
+    left: 50%;
+    top: 38%;
+    width: min(92vw, 760px);
+    height: min(92vw, 760px);
+    transform: translate(-50%, -50%);
+    opacity: 0.14;
+    pointer-events: none;
+}
+
+:root[data-theme="dark"] .title-sky-compass {
+    opacity: 0.11;
+}
+
+@media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) .title-sky-compass {
+        opacity: 0.11;
+    }
+}
+
+/* --- Glowing Horizon Sun (Light) / Luminous Moon (Dark) --- */
+.title-celestial {
+    position: absolute;
+    left: 50%;
+    bottom: 18%;
+    width: clamp(220px, 34vw, 400px);
+    height: clamp(220px, 34vw, 400px);
+    transform: translateX(-50%);
+    border-radius: 50%;
+    background: radial-gradient(
+        circle,
+        #fffbe2 0%,
+        #fce08b 34%,
+        rgba(240, 179, 76, 0.42) 60%,
+        rgba(217, 139, 38, 0.12) 78%,
+        transparent 100%
+    );
+    box-shadow: 0 0 110px rgba(248, 212, 114, 0.52);
+    animation: titleCelestialBreathe 8s ease-in-out infinite;
+    will-change: transform, opacity;
+}
+
+.title-celestial::after {
+    content: '';
+    position: absolute;
+    inset: -26%;
+    border-radius: 50%;
+    background: radial-gradient(
+        circle,
+        rgba(255, 245, 200, 0.34) 0%,
+        rgba(245, 200, 102, 0.18) 44%,
+        transparent 74%
+    );
+    animation: titleHaloPulse 6.4s ease-in-out infinite alternate;
+}
+
+:root[data-theme="dark"] .title-celestial {
+    bottom: 24%;
+    width: clamp(160px, 24vw, 280px);
+    height: clamp(160px, 24vw, 280px);
+    background: radial-gradient(
+        circle,
+        #f8fafc 0%,
+        #cbd5e1 28%,
+        rgba(148, 197, 232, 0.32) 55%,
+        rgba(56, 108, 148, 0.1) 76%,
+        transparent 100%
+    );
+    box-shadow: 0 0 95px rgba(168, 212, 244, 0.34);
+    opacity: 0.85;
+}
+
+:root[data-theme="dark"] .title-celestial::after {
+    background: radial-gradient(
+        circle,
+        rgba(226, 238, 250, 0.22) 0%,
+        rgba(148, 197, 232, 0.12) 45%,
+        transparent 74%
+    );
+}
+
+@media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) .title-celestial {
+        bottom: 24%;
+        width: clamp(160px, 24vw, 280px);
+        height: clamp(160px, 24vw, 280px);
+        background: radial-gradient(
+            circle,
+            #f8fafc 0%,
+            #cbd5e1 28%,
+            rgba(148, 197, 232, 0.32) 55%,
+            rgba(56, 108, 148, 0.1) 76%,
+            transparent 100%
+        );
+        box-shadow: 0 0 95px rgba(168, 212, 244, 0.34);
+        opacity: 0.85;
+    }
+
+    :root:not([data-theme="light"]) .title-celestial::after {
+        background: radial-gradient(
+            circle,
+            rgba(226, 238, 250, 0.22) 0%,
+            rgba(148, 197, 232, 0.12) 45%,
+            transparent 74%
+        );
+    }
+}
+
+@keyframes titleCelestialBreathe {
+    0%, 100% {
+        transform: translateX(-50%) scale(1);
+    }
+    50% {
+        transform: translateX(-50%) scale(1.045);
+    }
+}
+
+@keyframes titleHaloPulse {
+    0% {
+        transform: scale(0.95);
+        opacity: 0.65;
+    }
+    100% {
+        transform: scale(1.08);
+        opacity: 1;
+    }
+}
+
+/* --- Light Mode Slow-Drifting Stylized Clouds --- */
+.title-clouds {
+    position: absolute;
+    inset: 0 0 32% 0;
+    overflow: hidden;
+    pointer-events: none;
+    opacity: 1;
+    transition: opacity 0.6s ease;
+}
+
+.title-cloud {
+    position: absolute;
+    left: 0;
+    height: auto;
+    fill: rgba(255, 248, 232, 0.26);
+    filter: drop-shadow(0 5px 12px rgba(242, 195, 87, 0.14));
+    will-change: transform;
+}
+
+.title-cloud-1 {
+    top: 7%;
+    width: clamp(150px, 20vw, 290px);
+    fill: rgba(255, 250, 236, 0.28);
+    animation: titleCloudDrift 72s linear infinite;
+    animation-delay: -16s;
+}
+
+.title-cloud-2 {
+    top: 17%;
+    width: clamp(120px, 15vw, 220px);
+    fill: rgba(255, 245, 220, 0.21);
+    animation: titleCloudDrift 92s linear infinite;
+    animation-delay: -54s;
+}
+
+.title-cloud-3 {
+    top: 28%;
+    width: clamp(175px, 22vw, 320px);
+    fill: rgba(255, 236, 196, 0.18);
+    animation: titleCloudDrift 108s linear infinite;
+    animation-delay: -82s;
+}
+
+.title-cloud-4 {
+    top: 12%;
+    width: clamp(105px, 13vw, 190px);
+    fill: rgba(255, 250, 240, 0.17);
+    animation: titleCloudDrift 82s linear infinite;
+    animation-delay: -38s;
+}
+
+@keyframes titleCloudDrift {
+    0% {
+        transform: translate3d(-26vw, 0, 0);
+    }
+    50% {
+        transform: translate3d(44vw, -5px, 0);
+    }
+    100% {
+        transform: translate3d(116vw, 0, 0);
+    }
+}
+
+:root[data-theme="dark"] .title-clouds {
+    opacity: 0;
+    visibility: hidden;
+}
+
+@media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) .title-clouds {
+        opacity: 0;
+        visibility: hidden;
+    }
+}
+
+/* --- Dark Mode Twinkling Starfield --- */
+.title-stars {
+    position: absolute;
+    inset: 0 0 34% 0;
+    pointer-events: none;
+    opacity: 0;
+    visibility: hidden;
+    transition: opacity 0.6s ease;
+}
+
+:root[data-theme="dark"] .title-stars {
+    opacity: 1;
+    visibility: visible;
+}
+
+@media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) .title-stars {
+        opacity: 1;
+        visibility: visible;
+    }
+}
+
+.title-star {
+    position: absolute;
+    width: var(--star-size, 2px);
+    height: var(--star-size, 2px);
+    border-radius: 50%;
+    background: #f8f4e3;
+    box-shadow: 0 0 5px rgba(226, 240, 255, 0.58);
+    opacity: 0.3;
+    animation: titleStarTwinkle var(--twinkle-dur, 4.4s) ease-in-out var(--twinkle-delay, 0s) infinite;
+    will-change: opacity, transform;
+}
+
+.title-star.is-bright {
+    background: #fff9e6;
+    box-shadow: 0 0 8px rgba(242, 207, 112, 0.78), 0 0 15px rgba(186, 222, 255, 0.45);
+}
+
+@keyframes titleStarTwinkle {
+    0%, 100% {
+        opacity: 0.22;
+        transform: scale(0.84);
+    }
+    50% {
+        opacity: 0.98;
+        transform: scale(1.25);
+    }
+}
+
+/* --- Distant Horizon Silhouettes, Sailboat & Water Reflection --- */
+.title-water-glint {
+    position: absolute;
+    left: 50%;
+    bottom: 20.5%;
+    transform: translateX(-50%);
+    width: clamp(220px, 48vw, 640px);
+    height: 22px;
+    border-radius: 999px;
+    background: radial-gradient(
+        ellipse at center,
+        rgba(255, 240, 186, 0.46) 0%,
+        rgba(242, 195, 87, 0.18) 54%,
+        transparent 78%
+    );
+    filter: blur(5px);
+    animation: titleWaterGlint 5.4s ease-in-out infinite alternate;
+}
+
+:root[data-theme="dark"] .title-water-glint {
+    background: radial-gradient(
+        ellipse at center,
+        rgba(196, 226, 248, 0.28) 0%,
+        rgba(120, 174, 212, 0.12) 54%,
+        transparent 78%
+    );
+}
+
+@media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) .title-water-glint {
+        background: radial-gradient(
+            ellipse at center,
+            rgba(196, 226, 248, 0.28) 0%,
+            rgba(120, 174, 212, 0.12) 54%,
+            transparent 78%
+        );
+    }
+}
+
+@keyframes titleWaterGlint {
+    0% {
+        opacity: 0.56;
+        transform: translateX(-50%) scaleX(0.91);
+    }
+    100% {
+        opacity: 1;
+        transform: translateX(-50%) scaleX(1.09);
+    }
+}
+
+.title-headlands-svg {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 21%;
+    width: 100%;
+    height: 22%;
+    min-height: 110px;
+}
+
+.title-peak-far {
+    fill: rgba(20, 74, 99, 0.46);
+}
+
+.title-peak-near {
+    fill: rgba(15, 58, 72, 0.68);
+}
+
+.title-lighthouse {
+    fill: #243b49;
+}
+
+.title-beacon {
+    fill: #ffeaa0;
+    opacity: 0.42;
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: titleBeaconPulse 3.6s ease-in-out infinite;
+}
+
+:root[data-theme="dark"] .title-peak-far { fill: rgba(10, 28, 44, 0.72); }
+:root[data-theme="dark"] .title-peak-near { fill: rgba(7, 22, 34, 0.88); }
+:root[data-theme="dark"] .title-lighthouse { fill: #0a1b28; }
+:root[data-theme="dark"] .title-beacon {
+    fill: #fde68a;
+    opacity: 0.95;
+    filter: drop-shadow(0 0 8px rgba(253, 224, 71, 0.95));
+}
+
+@media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) .title-peak-far { fill: rgba(10, 28, 44, 0.72); }
+    :root:not([data-theme="light"]) .title-peak-near { fill: rgba(7, 22, 34, 0.88); }
+    :root:not([data-theme="light"]) .title-lighthouse { fill: #0a1b28; }
+    :root:not([data-theme="light"]) .title-beacon {
+        fill: #fde68a;
+        opacity: 0.95;
+        filter: drop-shadow(0 0 8px rgba(253, 224, 71, 0.95));
+    }
+}
+
+@keyframes titleBeaconPulse {
+    0%, 100% {
+        opacity: 0.4;
+        transform: scale(0.92);
+    }
+    50% {
+        opacity: 1;
+        transform: scale(1.22);
+    }
+}
+
+/* Distant sailboat gliding across the horizon */
+.title-sail-track {
+    position: absolute;
+    left: 0;
+    bottom: 23.2%;
+    width: clamp(44px, 4.6vw, 66px);
+    animation: titleSailGlide 92s linear infinite;
+    animation-delay: -26s;
+    will-change: transform, opacity;
+}
+
+.title-sail-svg {
+    display: block;
+    width: 100%;
+    height: auto;
+    transform-origin: 50% 82%;
+    animation: titleSailBob 4.5s ease-in-out infinite;
+}
+
+.title-sail-hull { fill: #1f3644; }
+.title-sail-main { fill: rgba(255, 246, 222, 0.86); }
+.title-sail-jib { fill: rgba(248, 224, 168, 0.72); }
+.title-sail-flag { fill: #c98316; }
+
+:root[data-theme="dark"] .title-sail-hull { fill: #0b1c29; }
+:root[data-theme="dark"] .title-sail-main { fill: rgba(186, 214, 236, 0.52); }
+:root[data-theme="dark"] .title-sail-jib { fill: rgba(148, 184, 210, 0.4); }
+:root[data-theme="dark"] .title-sail-flag { fill: #f2cf70; }
+
+@media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) .title-sail-hull { fill: #0b1c29; }
+    :root:not([data-theme="light"]) .title-sail-main { fill: rgba(186, 214, 236, 0.52); }
+    :root:not([data-theme="light"]) .title-sail-jib { fill: rgba(148, 184, 210, 0.4); }
+    :root:not([data-theme="light"]) .title-sail-flag { fill: #f2cf70; }
+}
+
+@keyframes titleSailGlide {
+    0% {
+        transform: translate3d(-12vw, 0, 0);
+        opacity: 0;
+    }
+    7% {
+        opacity: 0.88;
+    }
+    93% {
+        opacity: 0.88;
+    }
+    100% {
+        transform: translate3d(108vw, 0, 0);
+        opacity: 0;
+    }
+}
+
+@keyframes titleSailBob {
+    0%, 100% {
+        transform: translateY(0) rotate(-1.5deg);
+    }
+    50% {
+        transform: translateY(-3px) rotate(1.8deg);
+    }
+}
+
+/* --- Gentle Animated Coastal Horizon Waves --- */
+.title-waves {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 25%;
+    min-height: 115px;
+    overflow: hidden;
+    pointer-events: none;
+}
+
+.title-wave-layer {
+    position: absolute;
+    left: -50%;
+    bottom: 0;
+    width: 200%;
+    height: 100%;
+    will-change: transform;
+}
+
+.title-wave-layer svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+
+.title-wave-back {
+    bottom: 18%;
+    height: 76%;
+    animation: titleWaveDriftA 18s ease-in-out infinite alternate;
+}
+
+.title-wave-mid {
+    bottom: 6%;
+    height: 68%;
+    animation: titleWaveDriftB 13.5s ease-in-out infinite alternate;
+}
+
+.title-wave-front {
+    bottom: -4%;
+    height: 56%;
+    animation: titleWaveDriftC 10.5s ease-in-out infinite alternate;
+}
+
+.title-wave-fill-back { fill: rgba(20, 86, 114, 0.56); }
+.title-wave-fill-mid { fill: rgba(12, 60, 84, 0.72); }
+.title-wave-fill-front { fill: rgba(7, 36, 54, 0.88); }
+.title-wave-crest { stroke: rgba(255, 244, 212, 0.28); }
+
+:root[data-theme="dark"] .title-wave-fill-back { fill: rgba(14, 48, 72, 0.62); }
+:root[data-theme="dark"] .title-wave-fill-mid { fill: rgba(9, 32, 50, 0.78); }
+:root[data-theme="dark"] .title-wave-fill-front { fill: rgba(4, 18, 30, 0.92); }
+:root[data-theme="dark"] .title-wave-crest { stroke: rgba(186, 220, 245, 0.2); }
+
+@media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) .title-wave-fill-back { fill: rgba(14, 48, 72, 0.62); }
+    :root:not([data-theme="light"]) .title-wave-fill-mid { fill: rgba(9, 32, 50, 0.78); }
+    :root:not([data-theme="light"]) .title-wave-fill-front { fill: rgba(4, 18, 30, 0.92); }
+    :root:not([data-theme="light"]) .title-wave-crest { stroke: rgba(186, 220, 245, 0.2); }
+}
+
+@keyframes titleWaveDriftA {
+    0% { transform: translate3d(-4%, 0, 0); }
+    100% { transform: translate3d(4%, -4px, 0); }
+}
+
+@keyframes titleWaveDriftB {
+    0% { transform: translate3d(5%, 0, 0); }
+    100% { transform: translate3d(-5%, -5px, 0); }
+}
+
+@keyframes titleWaveDriftC {
+    0% { transform: translate3d(-6%, 0, 0); }
+    100% { transform: translate3d(6%, -3px, 0); }
+}
+
+/* --- Subtle Corner Theme Toggle on Title Screen --- */
+.title-theme-btn {
+    position: fixed;
+    top: max(0.85rem, env(safe-area-inset-top, 0px));
+    right: max(0.85rem, env(safe-area-inset-right, 0px));
+    z-index: 12;
+    width: 38px;
+    height: 38px;
+    padding: 0;
+    border-radius: 11px;
+    display: grid;
+    place-items: center;
+    background: rgba(16, 25, 34, 0.68);
+    color: var(--brass-bright);
+    border: 1px solid rgba(242, 207, 112, 0.42);
+    backdrop-filter: blur(8px);
+    box-shadow: 0 4px 14px rgba(4, 10, 18, 0.34);
+}
+
+.title-theme-btn:hover {
+    background: rgba(24, 36, 48, 0.88);
+    border-color: var(--brass-bright);
+    transform: translateY(-1px);
+}
+
+/* --- Foreground Title Stack (Floating Island Emblem + Card) --- */
+.title-stack {
+    position: relative;
+    z-index: 4;
+    width: 100%;
+    max-width: 440px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.35rem;
+    min-width: 0;
+}
+
+/* Floating Miniature Illustrated Hex-Island Crest Emblem */
+.title-island-crest-wrap {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    margin-bottom: -0.45rem;
+    z-index: 5;
+    pointer-events: none;
+}
+
+.title-island-aura {
+    position: absolute;
+    bottom: 6px;
+    width: 170px;
+    height: 36px;
+    border-radius: 50%;
+    background: radial-gradient(
+        ellipse at center,
+        rgba(248, 214, 122, 0.44) 0%,
+        rgba(20, 88, 112, 0.22) 55%,
+        transparent 76%
+    );
+    filter: blur(8px);
+    animation: titleIslandShadow 5.2s ease-in-out infinite;
+}
+
+:root[data-theme="dark"] .title-island-aura {
+    background: radial-gradient(
+        ellipse at center,
+        rgba(242, 207, 112, 0.32) 0%,
+        rgba(125, 190, 232, 0.16) 55%,
+        transparent 76%
+    );
+}
+
+@media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) .title-island-aura {
+        background: radial-gradient(
+            ellipse at center,
+            rgba(242, 207, 112, 0.32) 0%,
+            rgba(125, 190, 232, 0.16) 55%,
+            transparent 76%
+        );
+    }
+}
+
+.title-island-crest {
+    width: 196px;
+    height: auto;
+    display: block;
+    filter: drop-shadow(0 12px 18px rgba(4, 14, 24, 0.44));
+    animation: titleIslandFloat 5.2s ease-in-out infinite;
+    will-change: transform;
+}
+
+.title-island-sparkle {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: titleSparkleTwinkle 3.4s ease-in-out infinite;
+}
+
+.title-island-sparkle.delay-2 {
+    animation-delay: -1.7s;
+}
+
+@keyframes titleIslandFloat {
+    0%, 100% {
+        transform: translateY(0px);
+    }
+    50% {
+        transform: translateY(-7px);
+    }
+}
+
+@keyframes titleIslandShadow {
+    0%, 100% {
+        transform: scale(1);
+        opacity: 0.85;
+    }
+    50% {
+        transform: scale(0.86);
+        opacity: 0.52;
+    }
+}
+
+@keyframes titleSparkleTwinkle {
+    0%, 100% {
+        opacity: 0.35;
+        transform: scale(0.75);
+    }
+    50% {
+        opacity: 1;
+        transform: scale(1.18);
+    }
+}
+
+/* --- Translucent Glass / Parchment Sign-In Card --- */
+.auth-card.title-auth-card {
+    width: 100%;
+    max-width: 436px;
+    min-width: 0;
+    grid-template-columns: minmax(0, 1fr);
+    background: linear-gradient(
+        180deg,
+        rgba(252, 248, 240, 0.92) 0%,
+        rgba(243, 234, 216, 0.9) 100%
+    );
+    border: 1.5px solid rgba(201, 154, 59, 0.58);
+    border-radius: 20px;
+    padding: 1.55rem 1.6rem 1.45rem;
+    gap: 0.92rem;
+    backdrop-filter: blur(14px) saturate(1.12);
+    -webkit-backdrop-filter: blur(14px) saturate(1.12);
+    box-shadow:
+        0 22px 52px rgba(4, 12, 22, 0.48),
+        0 0 0 1px rgba(255, 252, 242, 0.45) inset,
+        0 1px 0 rgba(255, 255, 255, 0.85) inset;
+}
+
+:root[data-theme="dark"] .auth-card.title-auth-card {
+    background: linear-gradient(
+        180deg,
+        rgba(24, 34, 46, 0.89) 0%,
+        rgba(15, 23, 33, 0.92) 100%
+    );
+    border-color: rgba(242, 207, 112, 0.4);
+    box-shadow:
+        0 24px 56px rgba(2, 8, 16, 0.68),
+        0 0 0 1px rgba(242, 207, 112, 0.1) inset,
+        0 1px 0 rgba(255, 255, 255, 0.08) inset;
+}
+
+@media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) .auth-card.title-auth-card {
+        background: linear-gradient(
+            180deg,
+            rgba(24, 34, 46, 0.89) 0%,
+            rgba(15, 23, 33, 0.92) 100%
+        );
+        border-color: rgba(242, 207, 112, 0.4);
+        box-shadow:
+            0 24px 56px rgba(2, 8, 16, 0.68),
+            0 0 0 1px rgba(242, 207, 112, 0.1) inset,
+            0 1px 0 rgba(255, 255, 255, 0.08) inset;
+    }
+}
+
+.title-auth-card .auth-hero {
+    gap: 0.72rem;
+}
+
+.title-auth-card .auth-hero > div {
+    min-width: 0;
+}
+
+.title-auth-card .brand-wordmark {
+    letter-spacing: 0.045em;
+}
+
+.title-auth-card .parchment-input {
+    width: 100%;
+    min-width: 0;
+}
+
+/* --- Play as Guest vs Bots Section --- */
+.title-guest-section {
+    display: grid;
+    gap: 0.55rem;
+    padding-top: 0.15rem;
+}
+
+.title-guest-divider {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    color: var(--ink-soft);
+    font-size: 0.72rem;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+}
+
+.title-guest-divider::before,
+.title-guest-divider::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, var(--surface-border), transparent);
+}
+
+.title-guest-btn {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.52rem;
+    width: 100%;
+    min-height: 46px;
+    padding: 0.62rem 1rem;
+    border-radius: 11px;
+    border: 1.5px solid rgba(242, 207, 112, 0.58);
+    background: linear-gradient(180deg, #1d647c 0%, #124459 55%, #0c3142 100%);
+    color: #fff8e7;
+    font-weight: 800;
+    font-size: 0.92rem;
+    letter-spacing: 0.015em;
+    white-space: normal;
+    text-align: center;
+    line-height: 1.25;
+    box-shadow:
+        0 6px 18px rgba(10, 38, 54, 0.3),
+        inset 0 1px 0 rgba(255, 250, 232, 0.25);
+}
+
+.title-guest-btn:hover:not(:disabled) {
+    filter: brightness(1.09);
+    border-color: var(--brass-bright);
+    transform: translateY(-1px);
+    box-shadow:
+        0 9px 22px rgba(10, 38, 54, 0.38),
+        0 0 14px rgba(242, 207, 112, 0.22),
+        inset 0 1px 0 rgba(255, 250, 232, 0.32);
+}
+
+.title-guest-btn-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--brass-bright);
+    flex-shrink: 0;
+}
+
+.title-guest-caption {
+    margin: 0;
+    text-align: center;
+    font-size: 0.76rem;
+    font-weight: 600;
+    color: var(--ink-soft);
+    line-height: 1.35;
+}
+
+:root[data-theme="dark"] .title-guest-btn {
+    background: linear-gradient(180deg, #1f5c73 0%, #133e52 58%, #0d2b3a 100%);
+    border-color: rgba(242, 207, 112, 0.52);
+    box-shadow:
+        0 8px 20px rgba(2, 10, 18, 0.48),
+        inset 0 1px 0 rgba(255, 250, 232, 0.18);
+}
+
+@media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) .title-guest-btn {
+        background: linear-gradient(180deg, #1f5c73 0%, #133e52 58%, #0d2b3a 100%);
+        border-color: rgba(242, 207, 112, 0.52);
+        box-shadow:
+            0 8px 20px rgba(2, 10, 18, 0.48),
+            inset 0 1px 0 rgba(255, 250, 232, 0.18);
+    }
+}
+
+/* --- Responsive Mobile Scaling (zero horizontal overflow <= 420px) --- */
+@media (max-width: 480px) {
+    .auth-stage.title-stage {
+        padding: 1rem 0.75rem 1.5rem;
+    }
+
+    .title-island-crest {
+        width: 164px;
+    }
+
+    .title-island-aura {
+        width: 140px;
+        height: 28px;
+    }
+
+    .auth-card.title-auth-card {
+        padding: 1.3rem 1.15rem 1.25rem;
+        border-radius: 17px;
+        gap: 0.82rem;
+    }
+
+    .title-auth-card .auth-hero .brand-wordmark {
+        font-size: 1.58rem;
+    }
+
+    .title-theme-btn {
+        width: 34px;
+        height: 34px;
+        border-radius: 9px;
+    }
+}
+
+@media (max-width: 420px) {
+    .auth-stage.title-stage {
+        padding: 0.8rem 0.6rem 1.25rem;
+    }
+
+    .title-island-crest-wrap {
+        margin-bottom: -0.35rem;
+    }
+
+    .title-island-crest {
+        width: 146px;
+    }
+
+    .auth-card.title-auth-card {
+        padding: 1.15rem 0.95rem 1.1rem;
+        border-radius: 15px;
+        gap: 0.74rem;
+    }
+
+    .title-auth-card .auth-hero {
+        gap: 0.55rem;
+    }
+
+    .title-auth-card .auth-hero .brand-wordmark {
+        font-size: 1.44rem;
+    }
+
+    .title-auth-card .auth-subtitle {
+        font-size: 0.74rem;
+    }
+
+    .title-auth-card .auth-res-strip {
+        gap: 0.35rem;
+        padding: 0.38rem 0;
+    }
+
+    .title-auth-card .auth-res-dot {
+        width: 27px;
+        height: 27px;
+    }
+
+    .title-guest-btn {
+        min-height: 44px;
+        font-size: 0.88rem;
+        padding: 0.55rem 0.85rem;
+    }
+}
+
+/* --- Reduced Motion Accessibility --- */
+@media (prefers-reduced-motion: reduce) {
+    .title-celestial,
+    .title-celestial::after,
+    .title-cloud,
+    .title-star,
+    .title-water-glint,
+    .title-beacon,
+    .title-sail-track,
+    .title-sail-svg,
+    .title-wave-layer,
+    .title-island-crest,
+    .title-island-aura,
+    .title-island-sparkle {
+        animation: none !important;
+    }
+
+    .title-cloud-1 { transform: translate3d(10vw, 0, 0); }
+    .title-cloud-2 { transform: translate3d(56vw, 0, 0); }
+    .title-cloud-3 { transform: translate3d(74vw, 0, 0); }
+    .title-cloud-4 { transform: translate3d(28vw, 0, 0); }
+
+    .title-sail-track {
+        transform: translate3d(72vw, 0, 0);
+        opacity: 0.84;
+    }
+
+    .title-star {
+        opacity: 0.72;
+    }
+}

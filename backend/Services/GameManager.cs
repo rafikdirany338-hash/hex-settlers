@@ -61,6 +61,7 @@ public class GameManager(
     private const int MaxLobbyNameLength = 40;
     public static readonly string[] AvailableAvatars = ["captain", "merchant", "navigator", "artisan"];
     private readonly ConcurrentDictionary<int, string> _userAvatars = new();
+    private readonly ConcurrentDictionary<int, byte> _launchingQuickMatches = new();
     private readonly ConcurrentDictionary<string, List<LobbySlot>> _finishedRosters = new();
     private readonly ConcurrentDictionary<string, string> _rematchLobbies = new();
     private readonly ConcurrentDictionary<(int UserId, string Bucket), Queue<DateTime>> _userRateLimits = new();
@@ -482,6 +483,47 @@ public class GameManager(
         return (true, null, gameId);
     }
 
+    public async Task<(bool Ok, string? Error, string? GameId, string? LeftLobbyId, LobbyRoom? OldRoom)> LaunchQuickSoloBotGameAsync(
+        int userId, string username)
+    {
+        if (!_launchingQuickMatches.TryAdd(userId, 0))
+            return (false, "You are already starting a match.", null, null, null);
+
+        try
+        {
+            if (HasActiveGame(userId))
+                return (false, "You are already in an active game.", null, null, null);
+
+            LeaveMatchmaking(userId);
+
+            string? leftLobbyId = null;
+            LobbyRoom? oldRoom = null;
+            var existing = GetLobbyForUser(userId);
+            if (existing != null)
+            {
+                leftLobbyId = existing.LobbyId;
+                var (closed, oldSnap) = LeaveLobby(existing.LobbyId, userId);
+                oldRoom = closed ? null : oldSnap;
+            }
+
+            var avatar = PickAvailableAvatar([], _userAvatars.GetValueOrDefault(userId));
+            var slots = new List<LobbySlot>
+            {
+                new() { UserId = userId, Name = username, AvatarId = avatar },
+                new() { IsBot = true, BotDifficulty = BotDifficulty.Easy, Name = "Bot 1 (Rookie)" },
+                new() { IsBot = true, BotDifficulty = BotDifficulty.Medium, Name = "Bot 2 (Intermediate)" },
+                new() { IsBot = true, BotDifficulty = BotDifficulty.Medium, Name = "Bot 3 (Intermediate)" }
+            };
+
+            string gameId = await LaunchGameAsync(slots);
+            return (true, null, gameId, leftLobbyId, oldRoom);
+        }
+        finally
+        {
+            _launchingQuickMatches.TryRemove(userId, out _);
+        }
+    }
+
     public async Task<(bool Ok, string? Error, bool Matched, string? GameId, int QueueSize)> JoinMatchmakingAsync(int playerCount, int userId, string username)
     {
         if (HasActiveGame(userId))
@@ -739,7 +781,8 @@ public class GameManager(
         // Solo vs bots: launch a fresh match immediately with the exact same bot lineup
         if (humans.Count <= 1)
         {
-            var newSlots = new List<LobbySlot> { new() { UserId = userId, Name = username } };
+            var avatar = PickAvailableAvatar([], _userAvatars.GetValueOrDefault(userId));
+            var newSlots = new List<LobbySlot> { new() { UserId = userId, Name = username, AvatarId = avatar } };
             newSlots.AddRange(bots.Select(b => new LobbySlot
             {
                 IsBot = true,

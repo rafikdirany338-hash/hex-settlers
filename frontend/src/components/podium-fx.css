@@ -293,3 +293,139 @@
         animation: none !important;
     }
 }
+
+/* ===== GUEST UPGRADE BANNER ON POST-GAME PODIUM ===== */
+.podium-guest-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.92rem 1.15rem;
+    border-radius: 14px;
+    background: linear-gradient(135deg, #fffdf7 0%, #f7ebd2 100%);
+    color: var(--ink);
+    border: 1.5px solid var(--brass);
+    box-shadow:
+        0 10px 26px rgba(4, 10, 18, 0.24),
+        inset 0 1px 0 rgba(255, 255, 255, 0.85),
+        0 0 0 1px rgba(201, 154, 59, 0.2);
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+}
+
+.podium-guest-copy {
+    display: flex;
+    align-items: center;
+    gap: 0.78rem;
+    min-width: 0;
+    flex: 1;
+}
+
+.podium-guest-emblem {
+    width: 38px;
+    height: 38px;
+    flex-shrink: 0;
+    border-radius: 10px;
+    display: grid;
+    place-items: center;
+    background: linear-gradient(180deg, #1b2836 0%, #111a24 100%);
+    border: 1px solid rgba(242, 207, 112, 0.6);
+    box-shadow: 0 3px 10px rgba(4, 10, 18, 0.26);
+}
+
+.podium-guest-text {
+    margin: 0;
+    font-size: 0.88rem;
+    line-height: 1.42;
+    color: var(--ink);
+    min-width: 0;
+}
+
+.podium-guest-text strong {
+    font-family: 'Cinzel', Georgia, serif;
+    font-weight: 800;
+    color: var(--surface-heading);
+    letter-spacing: 0.02em;
+}
+
+.podium-guest-cta {
+    flex-shrink: 0;
+    min-height: 42px;
+    padding: 0.56rem 1.15rem;
+    font-size: 0.88rem;
+    border-color: rgba(120, 72, 8, 0.62);
+    box-shadow:
+        0 4px 14px rgba(201, 131, 22, 0.34),
+        inset 0 1px 0 rgba(255, 255, 255, 0.55);
+}
+
+.podium-guest-cta:hover:not(:disabled) {
+    transform: translateY(-1px);
+    box-shadow:
+        0 6px 18px rgba(201, 131, 22, 0.44),
+        inset 0 1px 0 rgba(255, 255, 255, 0.65);
+}
+
+:root[data-theme="dark"] .podium-guest-banner {
+    background: linear-gradient(135deg, rgba(28, 39, 53, 0.96) 0%, rgba(42, 34, 21, 0.94) 100%);
+    border-color: rgba(242, 207, 112, 0.54);
+    box-shadow:
+        0 12px 28px rgba(2, 8, 16, 0.5),
+        inset 0 1px 0 rgba(242, 207, 112, 0.16);
+}
+
+:root[data-theme="dark"] .podium-guest-text {
+    color: #eef2f6;
+}
+
+:root[data-theme="dark"] .podium-guest-text strong {
+    color: var(--brass-bright);
+}
+
+@media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) .podium-guest-banner {
+        background: linear-gradient(135deg, rgba(28, 39, 53, 0.96) 0%, rgba(42, 34, 21, 0.94) 100%);
+        border-color: rgba(242, 207, 112, 0.54);
+        box-shadow:
+            0 12px 28px rgba(2, 8, 16, 0.5),
+            inset 0 1px 0 rgba(242, 207, 112, 0.16);
+    }
+
+    :root:not([data-theme="light"]) .podium-guest-text {
+        color: #eef2f6;
+    }
+
+    :root:not([data-theme="light"]) .podium-guest-text strong {
+        color: var(--brass-bright);
+    }
+}
+
+@media (max-width: 720px) {
+    .podium-guest-banner {
+        flex-direction: column;
+        align-items: stretch;
+        text-align: left;
+        gap: 0.78rem;
+        padding: 0.85rem 0.9rem;
+    }
+
+    .podium-guest-copy {
+        align-items: flex-start;
+        gap: 0.65rem;
+    }
+
+    .podium-guest-emblem {
+        width: 34px;
+        height: 34px;
+    }
+
+    .podium-guest-text {
+        font-size: 0.84rem;
+    }
+
+    .podium-guest-cta {
+        width: 100%;
+        white-space: normal;
+    }
+}
