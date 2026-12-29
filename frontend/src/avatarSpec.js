@@ -12,7 +12,7 @@ export const CHARACTERS = [
         name: 'Merchant',
         title: 'Trader',
         gender: 'male',
-        defaultHatLabel: 'Plumed Beret',
+        defaultHatLabel: 'Guild Cap',
         defaultPropLabel: 'Guild Satchel'
     },
     {
@@ -21,7 +21,7 @@ export const CHARACTERS = [
         title: 'Wayfarer',
         gender: 'female',
         defaultHatLabel: 'Gilded Circlet',
-        defaultPropLabel: 'Astrolabe Staff'
+        defaultPropLabel: 'Brass Astrolabe'
     },
     {
         id: 'artisan',

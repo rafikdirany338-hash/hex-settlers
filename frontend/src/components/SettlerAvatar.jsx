@@ -635,12 +635,13 @@ function renderFace(base, uid, mat) {
 
 function renderHat(base, hatOpt, uid, mat, seatPal) {
     const resolvedHat = hatOpt === 'default'
-        ? (base === 'captain' ? 'tricorn' : base === 'merchant' ? 'beret' : base === 'navigator' ? 'circlet' : 'band')
+        ? (base === 'captain' ? 'explorer' : base === 'merchant' ? 'guildcap' : base === 'navigator' ? 'circlet' : 'band')
         : hatOpt;
 
     if (resolvedHat === 'none') return null;
 
-    if (resolvedHat === 'tricorn') {
+    // Captain's Signature Explorer Hat: classic rounded wide-brimmed pioneer silhouette
+    if (resolvedHat === 'explorer') {
         return (
             <g>
                 <path
@@ -660,6 +661,79 @@ function renderHat(base, hatOpt, uid, mat, seatPal) {
                 <path d="M 37.8 34.4 Q 55 28.8 72.2 34.4" fill="none" stroke={`url(#${uid}-metal)`} strokeWidth="3.2" strokeLinecap="round" />
                 <path d="M 43 27 Q 55 22.8 66 27" fill="none" stroke={mat.rim} strokeWidth="1.7" strokeLinecap="round" opacity="0.6" />
                 <circle cx="55" cy="31.8" r="2.2" fill={seatPal.gem} stroke={mat.stroke} strokeWidth="0.9" />
+            </g>
+        );
+    }
+
+    // Seafarer Hat: cocked naval tricorn with upturned folded brim, gold piping, rosette & plume
+    if (resolvedHat === 'tricorn') {
+        return (
+            <g>
+                {/* Small side plume tucked behind left cocked brim */}
+                <path
+                    d="M 36 27.5 Q 24 17 29.5 10.5 Q 34 15.5 38.5 25.5 Z"
+                    fill={mat.trim}
+                    stroke={mat.stroke}
+                    strokeWidth="1.5"
+                    strokeLinejoin="round"
+                />
+                {/* Rear rounded tricorn crown peeking inside upturned brim */}
+                <path
+                    d="M 38.5 34.5 C 39.5 21 70.5 21 71.5 34.5 Z"
+                    fill={mat.hatDark}
+                    stroke={mat.stroke}
+                    strokeWidth="1.9"
+                    strokeLinejoin="round"
+                />
+                {/* Dramatic upturned M-arched cocked naval brim */}
+                <path
+                    d="M 24.5 30.5 C 29 22.5 41 25.5 55 19.2 C 69 25.5 81 22.5 85.5 30.5 Q 83.2 42.2 71.5 40.5 Q 55 37.8 38.5 40.5 Q 26.8 42.2 24.5 30.5 Z"
+                    fill={`url(#${uid}-hat)`}
+                    stroke={mat.stroke}
+                    strokeWidth="2.1"
+                    strokeLinejoin="round"
+                />
+                {/* Gilded brass trim piping along top cocked contour */}
+                <path
+                    d="M 27.2 29.8 C 31.8 24.8 42.2 27.6 55 21.6 C 67.8 27.6 78.2 24.8 82.8 29.8"
+                    fill="none"
+                    stroke={`url(#${uid}-metal)`}
+                    strokeWidth="2.3"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                />
+                <path d="M 31 37 Q 55 33.4 79 37" fill="none" stroke={mat.rim} strokeWidth="1.3" strokeLinecap="round" opacity="0.45" />
+                {/* Side brass cockade rosette & seat-color jewel */}
+                <circle cx="40.5" cy="31.2" r="4.1" fill={`url(#${uid}-metal)`} stroke={mat.stroke} strokeWidth="1.2" />
+                <circle cx="40.5" cy="31.2" r="1.9" fill={seatPal.gem} stroke={mat.stroke} strokeWidth="0.7" />
+            </g>
+        );
+    }
+
+    // Merchant's Signature Guild Cap: structured flat-top Renaissance cap with upturned cuff & brooch
+    if (resolvedHat === 'guildcap') {
+        return (
+            <g>
+                {/* Flat-top structured crown */}
+                <path
+                    d="M 34.5 34.5 L 36.5 23.5 Q 55 20.5 73.5 23.5 L 75.5 34.5 Z"
+                    fill={`url(#${uid}-coat)`}
+                    stroke={mat.stroke}
+                    strokeWidth="2.0"
+                    strokeLinejoin="round"
+                />
+                <path d="M 38.5 25.5 Q 55 23.2 71.5 25.5" fill="none" stroke={mat.rim} strokeWidth="1.5" strokeLinecap="round" opacity="0.52" />
+                {/* Upturned fur/trim cuff band */}
+                <path
+                    d="M 32.5 34.5 C 32.5 29.8 40 31.2 55 30.2 C 70 31.2 77.5 29.8 77.5 34.5 C 77.5 40.5 67 41.2 55 39.2 C 43 41.2 32.5 40.5 32.5 34.5 Z"
+                    fill={mat.trim}
+                    stroke={mat.stroke}
+                    strokeWidth="1.9"
+                    strokeLinejoin="round"
+                />
+                {/* Center gilded guild brooch */}
+                <polygon points="55,27.8 59.4,32.2 55,36.6 50.6,32.2" fill={`url(#${uid}-metal)`} stroke={mat.stroke} strokeWidth="1.2" />
+                <circle cx="55" cy="32.2" r="1.7" fill={seatPal.gem} />
             </g>
         );
     }
@@ -901,10 +975,29 @@ function renderWoodGrain(uid, mat) {
 
 function renderProp(base, propOpt, uid, mat, seatPal) {
     const resolved = propOpt === 'default'
-        ? (base === 'captain' ? 'spyglass' : base === 'merchant' ? 'satchel' : base === 'navigator' ? 'staff' : 'mallet')
+        ? (base === 'captain' ? 'spyglass' : base === 'merchant' ? 'satchel' : base === 'navigator' ? 'astrolabe' : 'mallet')
         : propOpt;
 
     if (resolved === 'none') return null;
+
+    // Navigator's Signature Astrolabe: golden celestial rings with seat-gem star core
+    if (resolved === 'astrolabe') {
+        return (
+            <g transform="translate(23, 98)">
+                <circle cx="0" cy="0" r="12" fill={`url(#${uid}-lantern-glow)`} opacity="0.55" />
+                {/* Suspension ring */}
+                <circle cx="0" cy="-12" r="2.5" fill="none" stroke={`url(#${uid}-metal)`} strokeWidth="1.8" />
+                {/* Outer & tilted inner brass celestial rings */}
+                <circle cx="0" cy="0" r="9.4" fill="rgba(18, 28, 44, 0.35)" stroke={`url(#${uid}-metal)`} strokeWidth="2.4" />
+                <ellipse cx="0" cy="0" rx="9.0" ry="4.2" transform="rotate(-32)" fill="none" stroke={`url(#${uid}-metal)`} strokeWidth="1.5" />
+                <ellipse cx="0" cy="0" rx="9.0" ry="4.2" transform="rotate(32)" fill="none" stroke={`url(#${uid}-metal)`} strokeWidth="1.2" opacity="0.85" />
+                {/* Central star pin & seat gem */}
+                <circle cx="0" cy="0" r="3.1" fill={seatPal.gem} stroke={mat.stroke} strokeWidth="1.0" />
+                <circle cx="-0.9" cy="-0.9" r="0.95" fill="#ffffff" opacity="0.88" />
+                <circle cx="0" cy="0" r="9.4" fill="none" stroke={mat.stroke} strokeWidth="0.9" />
+            </g>
+        );
+    }
 
     if (resolved === 'spyglass') {
         return (
