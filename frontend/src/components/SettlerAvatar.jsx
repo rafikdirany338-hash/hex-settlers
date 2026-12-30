@@ -3,6 +3,7 @@ import {
     CHARACTERS,
     FIGURINE_CLOAKS,
     FIGURINE_TONES,
+    FIGURINE_HAIR_COLORS,
     parseAvatarSpec
 } from '../avatarSpec.js';
 
@@ -96,6 +97,7 @@ function resolveMaterialPalette(spec, seatPal) {
     const arch = ARCHETYPE_DEFAULTS[spec.base] || ARCHETYPE_DEFAULTS.captain;
     const cloakOpt = FIGURINE_CLOAKS.find((c) => c.id === spec.cloak) || FIGURINE_CLOAKS[0];
     const toneOpt = FIGURINE_TONES.find((t) => t.id === spec.tone) || FIGURINE_TONES[0];
+    const hairOpt = FIGURINE_HAIR_COLORS.find((h) => h.id === spec.hair) || FIGURINE_HAIR_COLORS[0];
 
     const cloak = cloakOpt.main ? cloakOpt : seatPal;
     const customSkin = toneOpt.main ? toneOpt : arch.skin;
@@ -239,8 +241,8 @@ function resolveMaterialPalette(spec, seatPal) {
         skinLight: customSkin.light,
         skin: customSkin.main,
         skinShadow: customSkin.shadow,
-        hair: arch.hair,
-        hairLight: arch.hairLight,
+        hair: hairOpt.hair || arch.hair,
+        hairLight: hairOpt.hairLight || arch.hairLight,
         hatLight: arch.hatLight,
         hat: arch.hatColor,
         hatDark: arch.hatDark,

@@ -356,7 +356,8 @@ function phaseInstruction(game, buildMode, isMyTurn, pending) {
 }
 
 export default function HexBoard({
-    game, buildMode, onVertexClick, onEdgeClick, onHexClick, coachVertexIds = []
+    game, buildMode, onVertexClick, onEdgeClick, onHexClick,
+    coachVertexIds = [], coachEdgeIds = [], coachHexId = null
 }) {
     const [boardTheme, setBoardThemeState] = useState(() => getBoardTheme());
     const [zoom, setZoom] = useState(1);
@@ -587,6 +588,7 @@ export default function HexBoard({
         isMyTurn && game.phase === 'MoveRobber' ? game.validRobberHexIds : []
     );
     const coachVertSet = new Set(Array.isArray(coachVertexIds) ? coachVertexIds : []);
+    const coachEdgeSet = new Set(Array.isArray(coachEdgeIds) ? coachEdgeIds : []);
     const activeTheme = SEASON_PALETTES[boardTheme] ? boardTheme : 'sunlit';
     const palette = SEASON_PALETTES[activeTheme];
     const isMoonlit = activeTheme === 'moonlit';
@@ -1114,6 +1116,7 @@ export default function HexBoard({
                     const isHot = h.numberToken === 6 || h.numberToken === 8;
                     const isRollPulsing = Boolean(rollGlow && rollGlow.hexIds.has(h.id));
                     const canRob = validHexSet.has(h.id);
+                    const isCoachHex = game.phase === 'MoveRobber' && coachHexId != null && h.id === coachHexId && validHexSet.has(coachHexId);
                     const isPendingHex = pending?.kind === 'hex' && pending.id === h.id;
                     const hasChit = h.terrain !== 'Desert' && h.numberToken > 0;
                     const robDx = hasChit ? 14 : 0;
@@ -1156,8 +1159,28 @@ export default function HexBoard({
                                 </g>
                             )}
 
-                            {canRob && !isPendingHex && (
+                            {canRob && !isPendingHex && !isCoachHex && (
                                 <polygon points={innerPts} fill="rgba(250, 204, 21, 0.16)" stroke="#facc15" strokeWidth="3.8" strokeDasharray="8 5" strokeLinejoin="round" className="pulse-target" />
+                            )}
+
+                            {isCoachHex && !isPendingHex && (
+                                <g className="coach-hex-overlay" pointerEvents="none">
+                                    <polygon
+                                        points={pts}
+                                        fill="url(#hexGoldGlow)"
+                                        className="coach-aura-glow"
+                                        opacity="0.55"
+                                    />
+                                    <polygon
+                                        points={innerPts}
+                                        fill="rgba(250, 204, 21, 0.2)"
+                                        stroke="#fde047"
+                                        strokeWidth="4.6"
+                                        strokeLinejoin="round"
+                                        filter="url(#hexGoldenBloom)"
+                                        className="coach-hex-border"
+                                    />
+                                </g>
                             )}
 
                             {isPendingHex && (
@@ -1208,6 +1231,22 @@ export default function HexBoard({
                                     <circle cx="0" cy="-8" r="6.2" fill="#1f2937" stroke="#34d399" strokeWidth="1.8" />
                                 </g>
                             )}
+
+                            {/* Coach recommended robber hex star badge */}
+                            {isCoachHex && (
+                                <g transform={`translate(${(h.centerX - 18).toFixed(1)}, ${(h.centerY - 22).toFixed(1)})`} pointerEvents="none">
+                                    <g className="coach-star-badge" filter="url(#pieceShadow)">
+                                        <circle r="9" fill="#16202e" stroke="#fbbf24" strokeWidth="1.7" />
+                                        <polygon
+                                            points="0,-5.6 1.6,-1.9 5.6,-1.7 2.5,0.85 3.45,4.8 0,2.65 -3.45,4.8 -2.5,0.85 -5.6,-1.7 -1.6,-1.9"
+                                            fill="#fde047"
+                                            stroke="#92400e"
+                                            strokeWidth="0.55"
+                                            strokeLinejoin="round"
+                                        />
+                                    </g>
+                                </g>
+                            )}
                         </g>
                     );
                 })}
@@ -1221,6 +1260,7 @@ export default function HexBoard({
                     const dx = (vb.x - va.x) / 2;
                     const dy = (vb.y - va.y) / 2;
                     const clickable = validEdgeSet.has(e.id);
+                    const isCoachEdge = clickable && coachEdgeSet.has(e.id);
                     const isPendingEdge = pending?.kind === 'edge' && pending.id === e.id;
                     const isNewRoad = highlightAction?.edgeId === e.id;
                     const col = e.ownerSeat !== null ? OWNER_COLOR(game.players, e.ownerSeat) : null;
@@ -1283,6 +1323,48 @@ export default function HexBoard({
                                     )}
                                     {/* Generous mobile touch hit area */}
                                     <line x1={va.x} y1={va.y} x2={vb.x} y2={vb.y} stroke="transparent" strokeWidth="32" strokeLinecap="round" />
+                                </g>
+                            )}
+                            {isCoachEdge && (
+                                <g className="coach-edge-overlay" pointerEvents="none">
+                                    {!isPendingEdge && (
+                                        <>
+                                            <line
+                                                x1={va.x}
+                                                y1={va.y}
+                                                x2={vb.x}
+                                                y2={vb.y}
+                                                stroke="#fbbf24"
+                                                strokeWidth="15"
+                                                strokeLinecap="round"
+                                                strokeDasharray="10 6"
+                                                className="coach-edge-glow"
+                                            />
+                                            <line
+                                                x1={va.x}
+                                                y1={va.y}
+                                                x2={vb.x}
+                                                y2={vb.y}
+                                                stroke="#fef08a"
+                                                strokeWidth="8.5"
+                                                strokeLinecap="round"
+                                                strokeDasharray="8 5"
+                                                className="coach-aura-glow"
+                                            />
+                                        </>
+                                    )}
+                                    <g transform={`translate(${mx.toFixed(1)}, ${my.toFixed(1)})`}>
+                                        <g className="coach-star-badge" filter="url(#pieceShadow)">
+                                            <circle r="7.6" fill="#16202e" stroke="#fbbf24" strokeWidth="1.6" />
+                                            <polygon
+                                                points="0,-4.8 1.38,-1.65 4.8,-1.48 2.12,0.72 2.98,4.1 0,2.28 -2.98,4.1 -2.12,0.72 -4.8,-1.48 -1.38,-1.65"
+                                                fill="#fde047"
+                                                stroke="#92400e"
+                                                strokeWidth="0.5"
+                                                strokeLinejoin="round"
+                                            />
+                                        </g>
+                                    </g>
                                 </g>
                             )}
                         </g>

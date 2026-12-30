@@ -21,6 +21,7 @@ import {
     playChatPing
 } from '../sound.js';
 import HexBoard from './HexBoard.jsx';
+import { computeCoachAdvice } from '../settlerCoach.js';
 import { SettlerPortrait } from './SettlerAvatar.jsx';
 import './game-fx.css';
 import {
@@ -53,15 +54,6 @@ const EMPTY_RES = () => ({ Lumber: 0, Brick: 0, Wool: 0, Grain: 0, Ore: 0 });
 const DEFAULT_GIVE_RES = 'Lumber';
 const DEFAULT_RECV_RES = 'Ore';
 const COACH_KEY = 'hexsettlers_coach';
-
-function numberPips(n) {
-    if (n === 6 || n === 8) return 5;
-    if (n === 5 || n === 9) return 4;
-    if (n === 4 || n === 10) return 3;
-    if (n === 3 || n === 11) return 2;
-    if (n === 2 || n === 12) return 1;
-    return 0;
-}
 
 function MusicNoteIcon({ size = 14 }) {
     return (
@@ -235,7 +227,25 @@ export default function GameView({ game, user, hub, chat, onLeave, onRematch, on
         };
     }, [optionsOpen]);
     const [showRules, setShowRules] = useState(false);
+    const [showLeaveConfirm, setShowLeaveConfirm] = useState(false);
     const [secondsLeft, setSecondsLeft] = useState(null);
+
+    useEffect(() => {
+        if (!showLeaveConfirm) return;
+        function handleKeyDown(ev) {
+            if (ev.key === 'Escape') setShowLeaveConfirm(false);
+        }
+        document.addEventListener('keydown', handleKeyDown);
+        return () => document.removeEventListener('keydown', handleKeyDown);
+    }, [showLeaveConfirm]);
+
+    function handleExitRequest() {
+        if (game.phase === 'GameOver') {
+            onLeave();
+        } else {
+            setShowLeaveConfirm(true);
+        }
+    }
     const lastSeqRef = useRef(game.rollSequence || 0);
     const lastActionSeqRef = useRef(game.lastAction?.sequence || 0);
     const lastSeatRef = useRef(game.currentSeat);
@@ -304,6 +314,7 @@ export default function GameView({ game, user, hub, chat, onLeave, onRematch, on
         lastActionSeqRef.current = game.lastAction?.sequence || 0;
         lastHornActionSeqRef.current = 0;
         setHoveredBuild(null);
+        setShowLeaveConfirm(false);
         setDiceRolling(false);
         setTumbleDice(null);
     }, [game.gameId]);
@@ -756,71 +767,11 @@ export default function GameView({ game, user, hub, chat, onLeave, onRematch, on
     const canBuildPhase = isMyTurn && game.phase === 'MainTurn';
     const canPlayDevPhase = isMyTurn && !game.playedDevCardThisTurn && (game.phase === 'RollDice' || game.phase === 'MainTurn');
 
-    // Settler Coach: score valid starting settlement spots by pip count + resource variety
-    const coachVertexIds = useMemo(() => {
-        if (!coachOn || !isMyTurn || game.phase !== 'SetupSettlement') return [];
-        const validIds = game.validVertexIds || [];
-        if (validIds.length === 0) return [];
-        const hexById = new Map((game.hexes || []).map((h) => [h.id, h]));
-        const vertById = new Map((game.vertices || []).map((v) => [v.id, v]));
-        const scored = validIds
-            .map((vid) => {
-                const v = vertById.get(vid);
-                if (!v) return { id: vid, score: 0 };
-                let pips = 0;
-                const terrains = new Set();
-                for (const hid of (v.adjacentHexIds || [])) {
-                    const h = hexById.get(hid);
-                    if (!h) continue;
-                    pips += numberPips(h.numberToken);
-                    if (h.terrain && h.terrain !== 'Desert') {
-                        terrains.add(h.terrain);
-                    }
-                }
-                return { id: vid, score: pips + terrains.size * 1.5 };
-            })
-            .filter((item) => item.score > 0)
-            .sort((a, b) => b.score - a.score || a.id - b.id);
-        return scored.slice(0, 3).map((item) => item.id);
-    }, [coachOn, isMyTurn, game.phase, game.validVertexIds, game.hexes, game.vertices]);
-
-    const handTotal = sumResources(myHand);
-    const coachTip = useMemo(() => {
-        if (!coachOn || !isMyTurn || game.phase === 'GameOver') return null;
-        if (game.phase === 'SetupSettlement') {
-            return 'Coach: Red 6 & 8 roll most often (5 dots). Gold stars mark high-yield starting spots!';
-        }
-        if (game.phase === 'MainTurn') {
-            if (handTotal >= 8) {
-                return 'Coach: You hold 8+ cards — build or trade before a 7 forces you to discard half!';
-            }
-            if (
-                canAfford(myHand, BUILD_COSTS.city)
-                && (me?.remainingCities ?? 0) > 0
-                && (game.validCityVertexIds?.length ?? 0) > 0
-            ) {
-                return 'Coach: You can upgrade a Settlement to a City (+2 VP & double resource yield)!';
-            }
-            if (
-                canAfford(myHand, BUILD_COSTS.settlement)
-                && (me?.remainingSettlements ?? 0) > 0
-                && (game.validVertexIds?.length ?? 0) > 0
-            ) {
-                return 'Coach: You have enough resources to build a new Settlement (+1 VP)!';
-            }
-        }
-        return null;
-    }, [
-        coachOn,
-        isMyTurn,
-        game.phase,
-        handTotal,
-        myHand,
-        me?.remainingCities,
-        me?.remainingSettlements,
-        game.validCityVertexIds,
-        game.validVertexIds
-    ]);
+    // Smart Settler Coach: strategy advice mirroring IntermediateBotStrategy
+    const coachAdvice = useMemo(
+        () => (coachOn ? computeCoachAdvice(game, me) : null),
+        [coachOn, game, me]
+    );
     const activeCostKey = hoveredBuild || buildMode;
     const activeCost = activeCostKey ? BUILD_COSTS[activeCostKey] : null;
     const displayDie1 = diceRolling && tumbleDice ? tumbleDice.d1 : game.lastDie1;
@@ -1150,7 +1101,7 @@ export default function GameView({ game, user, hub, chat, onLeave, onRematch, on
                                 <div className="table-options-row">
                                     <div className="table-options-copy">
                                         <strong>Settler Coach</strong>
-                                        <span>Beginner hints &amp; starting stars</span>
+                                        <span>Smart move tips &amp; strategy reasons</span>
                                     </div>
                                     <button
                                         type="button"
@@ -1211,7 +1162,7 @@ export default function GameView({ game, user, hub, chat, onLeave, onRematch, on
                             {!drawerOpen && hasUnreadChat && <span className="chat-unread-dot" aria-label="Unread messages" />}
                         </button>
                     )}
-                    <button type="button" className="wood-btn sm danger-outline" onClick={onLeave} title="Leave match">
+                    <button type="button" className="wood-btn sm danger-outline" onClick={handleExitRequest} title="Leave match">
                         <LogOutIcon size={14} />
                         <span className="hide-xs">Exit</span>
                     </button>
@@ -1431,7 +1382,9 @@ export default function GameView({ game, user, hub, chat, onLeave, onRematch, on
                     <HexBoard
                         game={game}
                         buildMode={buildMode}
-                        coachVertexIds={coachVertexIds}
+                        coachVertexIds={coachAdvice?.vertexIds || []}
+                        coachEdgeIds={coachAdvice?.edgeIds || []}
+                        coachHexId={coachAdvice?.hexId ?? null}
                         onVertexClick={handleVertex}
                         onEdgeClick={handleEdge}
                         onHexClick={handleHex}
@@ -1458,12 +1411,14 @@ export default function GameView({ game, user, hub, chat, onLeave, onRematch, on
 
             {/* Bottom Tabletop Action Dock + Non-Blocking Settler Coach Tip Bar */}
             <div className="bottom-dock-wrap">
-                {coachTip && (
+                {coachAdvice && (
                     <div className="coach-tip-bar" role="status" aria-live="polite">
                         <span className="coach-tip-icon" aria-hidden="true">
                             <CoachStarIcon size={14} />
                         </span>
-                        <span className="coach-tip-text">{coachTip}</span>
+                        <span className="coach-tip-text">
+                            <strong className="coach-tip-title">{coachAdvice.title}:</strong> {coachAdvice.why}
+                        </span>
                         <button
                             type="button"
                             className="coach-tip-hide"
@@ -1525,7 +1480,7 @@ export default function GameView({ game, user, hub, chat, onLeave, onRematch, on
                         <div className="build-buttons">
                             <button
                                 type="button"
-                                className={`build-btn ${buildMode === 'road' ? 'selected' : ''} ${canBuildPhase && canAfford(myHand, BUILD_COSTS.road) ? 'affordable' : ''}`}
+                                className={`build-btn ${buildMode === 'road' ? 'selected' : ''} ${canBuildPhase && canAfford(myHand, BUILD_COSTS.road) ? 'affordable' : ''} ${canBuildPhase && coachAdvice?.recommendedBuild === 'road' ? 'coach-recommended' : ''}`}
                                 disabled={!canBuildPhase || acting}
                                 onClick={() => setBuildMode((m) => (m === 'road' ? null : 'road'))}
                                 {...buildHoverProps('road')}
@@ -1538,7 +1493,7 @@ export default function GameView({ game, user, hub, chat, onLeave, onRematch, on
 
                             <button
                                 type="button"
-                                className={`build-btn ${buildMode === 'settlement' ? 'selected' : ''} ${canBuildPhase && canAfford(myHand, BUILD_COSTS.settlement) ? 'affordable' : ''}`}
+                                className={`build-btn ${buildMode === 'settlement' ? 'selected' : ''} ${canBuildPhase && canAfford(myHand, BUILD_COSTS.settlement) ? 'affordable' : ''} ${canBuildPhase && coachAdvice?.recommendedBuild === 'settlement' ? 'coach-recommended' : ''}`}
                                 disabled={!canBuildPhase || acting}
                                 onClick={() => setBuildMode((m) => (m === 'settlement' ? null : 'settlement'))}
                                 {...buildHoverProps('settlement')}
@@ -1551,7 +1506,7 @@ export default function GameView({ game, user, hub, chat, onLeave, onRematch, on
 
                             <button
                                 type="button"
-                                className={`build-btn ${buildMode === 'city' ? 'selected' : ''} ${canBuildPhase && canAfford(myHand, BUILD_COSTS.city) ? 'affordable' : ''}`}
+                                className={`build-btn ${buildMode === 'city' ? 'selected' : ''} ${canBuildPhase && canAfford(myHand, BUILD_COSTS.city) ? 'affordable' : ''} ${canBuildPhase && coachAdvice?.recommendedBuild === 'city' ? 'coach-recommended' : ''}`}
                                 disabled={!canBuildPhase || acting}
                                 onClick={() => setBuildMode((m) => (m === 'city' ? null : 'city'))}
                                 {...buildHoverProps('city')}
@@ -1564,7 +1519,7 @@ export default function GameView({ game, user, hub, chat, onLeave, onRematch, on
 
                             <button
                                 type="button"
-                                className={`build-btn ${canBuildPhase && canAfford(myHand, BUILD_COSTS.dev) ? 'affordable' : ''}`}
+                                className={`build-btn ${canBuildPhase && canAfford(myHand, BUILD_COSTS.dev) ? 'affordable' : ''} ${canBuildPhase && coachAdvice?.recommendedBuild === 'dev' ? 'coach-recommended' : ''}`}
                                 disabled={!canBuildPhase || acting}
                                 onClick={() => { setHoveredBuild(null); act({ type: 'BuyDevCard' }); }}
                                 {...buildHoverProps('dev')}
@@ -1790,6 +1745,49 @@ export default function GameView({ game, user, hub, chat, onLeave, onRematch, on
                             <div><strong>Awards:</strong> Longest Road (5+ connected roads) = <strong>+2 VP</strong>. Largest Force (3+ Knights) = <strong>+2 VP</strong>.</div>
                             <div><strong>Bandit (7):</strong> Anyone holding more than 7 cards discards half. Move the Bandit to block a tile and steal 1 card.</div>
                             <div><strong>Trading:</strong> Bank swaps are 4:1 (3:1 or 2:1 at harbors). Player trades can be accepted, countered, or declined.</div>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* Leave Live Game Confirmation Modal */}
+            {showLeaveConfirm && (
+                <div className="modal-backdrop" onClick={() => setShowLeaveConfirm(false)}>
+                    <div
+                        className="modal-card parchment-modal leave-confirm-modal"
+                        role="alertdialog"
+                        aria-modal="true"
+                        aria-labelledby="leave-confirm-title"
+                        aria-describedby="leave-confirm-copy"
+                        onClick={(e) => e.stopPropagation()}
+                    >
+                        <div className="modal-title-row">
+                            <span className="leave-confirm-icon" aria-hidden="true">
+                                <LogOutIcon size={20} />
+                            </span>
+                            <h3 id="leave-confirm-title">Leave Live Game?</h3>
+                        </div>
+                        <p id="leave-confirm-copy" className="leave-confirm-copy">
+                            Are you sure you would like to leave this game? Leaving a live match will forfeit your seat.
+                        </p>
+                        <div className="leave-confirm-actions">
+                            <button
+                                type="button"
+                                className="wood-btn"
+                                onClick={() => setShowLeaveConfirm(false)}
+                            >
+                                Stay in Game
+                            </button>
+                            <button
+                                type="button"
+                                className="btn-ruby leave-confirm-btn"
+                                onClick={() => {
+                                    setShowLeaveConfirm(false);
+                                    onLeave();
+                                }}
+                            >
+                                Leave Game
+                            </button>
                         </div>
                     </div>
                 </div>

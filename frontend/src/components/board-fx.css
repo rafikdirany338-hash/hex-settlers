@@ -284,6 +284,38 @@
     will-change: transform;
 }
 
+.coach-edge-glow {
+    animation: fxCoachEdgeGlow 1.9s ease-in-out infinite;
+    will-change: opacity;
+}
+
+@keyframes fxCoachEdgeGlow {
+    0%,
+    100% {
+        opacity: 0.34;
+    }
+
+    50% {
+        opacity: 0.78;
+    }
+}
+
+.coach-hex-border {
+    animation: fxCoachHexBorder 2s ease-in-out infinite;
+    will-change: opacity;
+}
+
+@keyframes fxCoachHexBorder {
+    0%,
+    100% {
+        opacity: 0.74;
+    }
+
+    50% {
+        opacity: 1;
+    }
+}
+
 @keyframes fxCoachStarPulse {
     0%,
     100% {
@@ -683,6 +715,16 @@
         animation: none !important;
         transform: none;
         opacity: 1;
+    }
+
+    .coach-edge-glow {
+        animation: none !important;
+        opacity: 0.56;
+    }
+
+    .coach-hex-border {
+        animation: none !important;
+        opacity: 0.94;
     }
 
     .ocean-wave-chevron,

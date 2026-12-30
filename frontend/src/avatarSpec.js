@@ -194,13 +194,66 @@ export const FIGURINE_TONES = [
     }
 ];
 
+export const FIGURINE_HAIR_COLORS = [
+    {
+        id: 'auto',
+        label: 'Default',
+        swatch: 'linear-gradient(135deg, #f2cf78 0%, #8b361e 48%, #1c181d 100%)',
+        hair: null,
+        hairLight: null
+    },
+    {
+        id: 'raven',
+        label: 'Raven',
+        swatch: '#1c181d',
+        hair: '#1c181d',
+        hairLight: '#433a48'
+    },
+    {
+        id: 'chestnut',
+        label: 'Chestnut',
+        swatch: '#5c311b',
+        hair: '#5c311b',
+        hairLight: '#8a5030'
+    },
+    {
+        id: 'auburn',
+        label: 'Auburn',
+        swatch: '#8b361e',
+        hair: '#8b361e',
+        hairLight: '#bd5634'
+    },
+    {
+        id: 'golden',
+        label: 'Golden',
+        swatch: '#cfa048',
+        hair: '#cfa048',
+        hairLight: '#f2cf78'
+    },
+    {
+        id: 'silver',
+        label: 'Silver',
+        swatch: '#b8c1cc',
+        hair: '#b8c1cc',
+        hairLight: '#e8eef5'
+    },
+    {
+        id: 'indigo',
+        label: 'Indigo',
+        swatch: '#2a3c70',
+        hair: '#2a3c70',
+        hairLight: '#526db8'
+    }
+];
+
 export const DEFAULT_SPEC = Object.freeze({
     base: 'captain',
     finish: 'painted',
     cloak: 'seat',
     hat: 'default',
     prop: 'default',
-    tone: 'auto'
+    tone: 'auto',
+    hair: 'auto'
 });
 
 const VALID_BASES = new Set(CHARACTERS.map((c) => c.id));
@@ -209,6 +262,7 @@ const VALID_CLOAKS = new Set(FIGURINE_CLOAKS.map((c) => c.id));
 const VALID_HATS = new Set(FIGURINE_HATS.map((h) => h.id));
 const VALID_PROPS = new Set(FIGURINE_PROPS.map((p) => p.id));
 const VALID_TONES = new Set(FIGURINE_TONES.map((t) => t.id));
+const VALID_HAIR_COLORS = new Set(FIGURINE_HAIR_COLORS.map((h) => h.id));
 
 function fallbackBase(fallbackSeatIndex = 0) {
     const n = Number.isFinite(fallbackSeatIndex) ? Math.trunc(fallbackSeatIndex) : 0;
@@ -231,7 +285,7 @@ export function parseAvatarSpec(avatarId, fallbackSeatIndex = 0) {
     }
 
     const parts = trimmed.split(':');
-    if (parts.length !== 6) {
+    if (parts.length !== 6 && parts.length !== 7) {
         const candidateBase = parts[0];
         return {
             ...DEFAULT_SPEC,
@@ -239,14 +293,15 @@ export function parseAvatarSpec(avatarId, fallbackSeatIndex = 0) {
         };
     }
 
-    const [pBase, pFinish, pCloak, pHat, pProp, pTone] = parts;
+    const [pBase, pFinish, pCloak, pHat, pProp, pTone, pHair] = parts;
     return {
         base: VALID_BASES.has(pBase) ? pBase : fb,
         finish: VALID_FINISHES.has(pFinish) ? pFinish : DEFAULT_SPEC.finish,
         cloak: VALID_CLOAKS.has(pCloak) ? pCloak : DEFAULT_SPEC.cloak,
         hat: VALID_HATS.has(pHat) ? pHat : DEFAULT_SPEC.hat,
         prop: VALID_PROPS.has(pProp) ? pProp : DEFAULT_SPEC.prop,
-        tone: VALID_TONES.has(pTone) ? pTone : DEFAULT_SPEC.tone
+        tone: VALID_TONES.has(pTone) ? pTone : DEFAULT_SPEC.tone,
+        hair: VALID_HAIR_COLORS.has(pHair) ? pHair : DEFAULT_SPEC.hair
     };
 }
 
@@ -257,7 +312,8 @@ export function serializeAvatarSpec(spec) {
         cloak: VALID_CLOAKS.has(spec?.cloak) ? spec.cloak : DEFAULT_SPEC.cloak,
         hat: VALID_HATS.has(spec?.hat) ? spec.hat : DEFAULT_SPEC.hat,
         prop: VALID_PROPS.has(spec?.prop) ? spec.prop : DEFAULT_SPEC.prop,
-        tone: VALID_TONES.has(spec?.tone) ? spec.tone : DEFAULT_SPEC.tone
+        tone: VALID_TONES.has(spec?.tone) ? spec.tone : DEFAULT_SPEC.tone,
+        hair: VALID_HAIR_COLORS.has(spec?.hair) ? spec.hair : DEFAULT_SPEC.hair
     };
 
     if (
@@ -265,12 +321,17 @@ export function serializeAvatarSpec(spec) {
         safe.cloak === 'seat' &&
         safe.hat === 'default' &&
         safe.prop === 'default' &&
-        safe.tone === 'auto'
+        safe.tone === 'auto' &&
+        safe.hair === 'auto'
     ) {
         return safe.base;
     }
 
-    return `${safe.base}:${safe.finish}:${safe.cloak}:${safe.hat}:${safe.prop}:${safe.tone}`;
+    if (safe.hair === 'auto') {
+        return `${safe.base}:${safe.finish}:${safe.cloak}:${safe.hat}:${safe.prop}:${safe.tone}`;
+    }
+
+    return `${safe.base}:${safe.finish}:${safe.cloak}:${safe.hat}:${safe.prop}:${safe.tone}:${safe.hair}`;
 }
 
 export function normalizeAvatarId(avatarId, fallbackSeatIndex = 0) {
@@ -290,6 +351,7 @@ export function randomizeAvatarSpec(base, rng = Math.random) {
         cloak: pick(FIGURINE_CLOAKS),
         hat: pick(FIGURINE_HATS),
         prop: pick(FIGURINE_PROPS),
-        tone: pick(FIGURINE_TONES)
+        tone: pick(FIGURINE_TONES),
+        hair: pick(FIGURINE_HAIR_COLORS)
     };
 }

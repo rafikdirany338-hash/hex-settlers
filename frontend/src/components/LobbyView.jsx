@@ -10,6 +10,7 @@ import {
     FIGURINE_HATS,
     FIGURINE_PROPS,
     FIGURINE_TONES,
+    FIGURINE_HAIR_COLORS,
     DEFAULT_SPEC,
     parseAvatarSpec,
     serializeAvatarSpec,
@@ -1738,6 +1739,27 @@ export default function LobbyView({
                                                     aria-label={`Complexion: ${t.label}`}
                                                     aria-pressed={workshopSpec.tone === t.id}
                                                     onClick={() => setWorkshopSpec((prev) => ({ ...prev, tone: t.id }))}
+                                                />
+                                            ))}
+                                        </div>
+                                    </div>
+
+                                    <div className="workshop-group">
+                                        <div className="workshop-label-row">
+                                            <span className="workshop-label">Hair Color</span>
+                                            {!isPainted && <span className="workshop-hint">Painted finish</span>}
+                                        </div>
+                                        <div className={`workshop-swatches ${!isPainted ? 'is-dimmed' : ''}`}>
+                                            {FIGURINE_HAIR_COLORS.map((h) => (
+                                                <button
+                                                    key={h.id}
+                                                    type="button"
+                                                    className={`workshop-swatch-btn ${workshopSpec.hair === h.id ? 'active' : ''}`}
+                                                    style={{ background: h.swatch }}
+                                                    title={h.label}
+                                                    aria-label={`Hair color: ${h.label}`}
+                                                    aria-pressed={workshopSpec.hair === h.id}
+                                                    onClick={() => setWorkshopSpec((prev) => ({ ...prev, hair: h.id }))}
                                                 />
                                             ))}
                                         </div>

@@ -65,6 +65,7 @@ public class GameManager(
     public static readonly string[] AvailableHats = ["default", "tricorn", "beret", "crown", "hood", "none"];
     public static readonly string[] AvailableProps = ["default", "staff", "lantern", "banner", "shield", "none"];
     public static readonly string[] AvailableTones = ["auto", "fair", "warm", "tan", "deep"];
+    public static readonly string[] AvailableHairColors = ["auto", "raven", "chestnut", "auburn", "golden", "silver", "indigo"];
     private readonly ConcurrentDictionary<int, string> _userAvatars = new();
     private readonly ConcurrentDictionary<int, byte> _launchingQuickMatches = new();
     private readonly ConcurrentDictionary<string, List<LobbySlot>> _finishedRosters = new();
@@ -264,7 +265,7 @@ public class GameManager(
         if (string.IsNullOrWhiteSpace(raw)) return false;
 
         var trimmed = raw.Trim().ToLowerInvariant();
-        if (trimmed.Length > 64) return false;
+        if (trimmed.Length > 80) return false;
 
         if (!trimmed.Contains(':'))
         {
@@ -276,7 +277,7 @@ public class GameManager(
         }
 
         var parts = trimmed.Split(':');
-        if (parts.Length != 6) return false;
+        if (parts.Length is not (6 or 7)) return false;
 
         var pBase = parts[0];
         var pFinish = parts[1];
@@ -284,22 +285,26 @@ public class GameManager(
         var pHat = parts[3];
         var pProp = parts[4];
         var pTone = parts[5];
+        var pHair = parts.Length == 7 ? parts[6] : "auto";
 
         if (!AvailableAvatars.Contains(pBase, StringComparer.OrdinalIgnoreCase) ||
             !AvailableFinishes.Contains(pFinish, StringComparer.OrdinalIgnoreCase) ||
             !AvailableCloaks.Contains(pCloak, StringComparer.OrdinalIgnoreCase) ||
             !AvailableHats.Contains(pHat, StringComparer.OrdinalIgnoreCase) ||
             !AvailableProps.Contains(pProp, StringComparer.OrdinalIgnoreCase) ||
-            !AvailableTones.Contains(pTone, StringComparer.OrdinalIgnoreCase))
+            !AvailableTones.Contains(pTone, StringComparer.OrdinalIgnoreCase) ||
+            !AvailableHairColors.Contains(pHair, StringComparer.OrdinalIgnoreCase))
         {
             return false;
         }
 
         baseAvatar = pBase;
-        if (pFinish == "painted" && pCloak == "seat" && pHat == "default" && pProp == "default" && pTone == "auto")
+        if (pFinish == "painted" && pCloak == "seat" && pHat == "default" && pProp == "default" && pTone == "auto" && pHair == "auto")
             normalized = pBase;
-        else
+        else if (pHair == "auto")
             normalized = $"{pBase}:{pFinish}:{pCloak}:{pHat}:{pProp}:{pTone}";
+        else
+            normalized = $"{pBase}:{pFinish}:{pCloak}:{pHat}:{pProp}:{pTone}:{pHair}";
 
         return true;
     }

@@ -516,6 +516,64 @@ public class AuthSecurityTests
     }
 
     [Fact]
+    public async Task GameManager_HairColorAvatarSpec_ValidatesNormalizesAndPersists()
+    {
+        var gm = new GameManager(new NoOpHubContext(), null!, CreateCrypto(), NullLogger<GameManager>.Instance);
+
+        // Reject invalid hair color token, 8-part spec, and oversized (>80 char) strings
+        Assert.False(GameManager.TryNormalizeAvatarId("navigator:painted:cobalt:crown:lantern:warm:neonpink", out _, out _));
+        Assert.False(GameManager.TryNormalizeAvatarId("navigator:painted:cobalt:crown:lantern:warm:golden:extra", out _, out _));
+        Assert.False(GameManager.TryNormalizeAvatarId(new string('a', 81), out _, out _));
+
+        // 7-part spec with hair=auto normalizes cleanly to 6-part (or plain base if all default)
+        Assert.True(GameManager.TryNormalizeAvatarId("navigator:painted:cobalt:crown:lantern:warm:auto", out var autoNorm6, out var autoBase6));
+        Assert.Equal("navigator:painted:cobalt:crown:lantern:warm", autoNorm6);
+        Assert.Equal("navigator", autoBase6);
+
+        Assert.True(GameManager.TryNormalizeAvatarId("artisan:painted:seat:default:default:auto:auto", out var autoNormBase, out var autoBaseOnly));
+        Assert.Equal("artisan", autoNormBase);
+        Assert.Equal("artisan", autoBaseOnly);
+
+        // 7-part spec with non-default hair persists in SetUserAvatar, preserves suffix on base collision, and persists in quick solo game
+        const string hairSpec = "navigator:painted:cobalt:crown:lantern:warm:golden";
+        Assert.True(GameManager.TryNormalizeAvatarId(hairSpec, out var hairNorm, out var hairBase));
+        Assert.Equal(hairSpec, hairNorm);
+        Assert.Equal("navigator", hairBase);
+
+        var (hostSetOk, _, _) = gm.SetUserAvatar(80, "navigator");
+        Assert.True(hostSetOk);
+        var (_, _, party, _) = gm.EnsurePartyForUser(80, "HostNav");
+
+        var (p1CustOk, p1CustErr, p1CustRoom) = gm.SetUserAvatar(80, hairSpec);
+        Assert.True(p1CustOk, p1CustErr);
+        Assert.Equal(hairSpec, p1CustRoom!.Slots.First(s => s.UserId == 80).AvatarId);
+
+        // P2 joins preferring navigator with golden hair -> gets different base AND keeps full custom+hair suffix
+        var (p2SetOk, _, _) = gm.SetUserAvatar(81, hairSpec);
+        Assert.True(p2SetOk);
+        var (_, _, joined, _, _) = gm.JoinLobby(party!.LobbyId, 81, "GuestHair");
+        var p2Slot = joined!.Slots.First(s => s.UserId == 81);
+        Assert.NotEqual("navigator", GameManager.GetBaseAvatar(p2Slot.AvatarId));
+        Assert.EndsWith(":painted:cobalt:crown:lantern:warm:golden", p2Slot.AvatarId);
+
+        // Quick solo game preserves full 7-part hair color spec on human player
+        var (soloSetOk, _, _) = gm.SetUserAvatar(82, hairSpec);
+        Assert.True(soloSetOk);
+        var (launchOk, launchErr, gameId, _, _) = await gm.LaunchQuickSoloBotGameAsync(82, "SoloHair");
+        Assert.True(launchOk, launchErr);
+        try
+        {
+            Assert.True(gm.Games.TryGetValue(gameId!, out var session));
+            var human = Assert.Single(session!.State.Players, p => !p.IsBot);
+            Assert.Equal(hairSpec, human.AvatarId);
+        }
+        finally
+        {
+            await gm.LeaveActiveGameAsync(gameId!, 82);
+        }
+    }
+
+    [Fact]
     public void LoginThrottleService_AllowsFourAttempts_LocksOutOnFifth_AndClearsCleanly()
     {
         var now = new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc);

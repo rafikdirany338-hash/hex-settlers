@@ -712,6 +712,156 @@
     text-overflow: ellipsis;
 }
 
+.coach-tip-title {
+    color: #f6d56f;
+    font-weight: 800;
+    letter-spacing: 0.01em;
+    margin-right: 0.14rem;
+}
+
+/* --- Smart Settler Coach Recommended Build Accent --- */
+.build-btn.coach-recommended:not(:disabled):not(.selected) {
+    border-color: rgba(246, 213, 111, 0.88);
+    box-shadow:
+        0 0 0 1px rgba(246, 213, 111, 0.42),
+        0 0 12px rgba(242, 195, 87, 0.34),
+        inset 0 1px 0 rgba(255, 244, 200, 0.28);
+    background: linear-gradient(180deg, rgba(64, 50, 22, 0.94) 0%, rgba(30, 36, 44, 0.96) 100%);
+    animation: coachBuildPulse 2.2s ease-in-out infinite;
+}
+
+.build-btn.coach-recommended:not(:disabled):not(.selected) .build-label {
+    color: #fde68a;
+}
+
+.build-btn.coach-recommended.selected:not(:disabled) {
+    border-color: #fde047;
+    box-shadow:
+        0 0 0 2px rgba(253, 224, 71, 0.48),
+        0 0 14px rgba(242, 195, 87, 0.38);
+}
+
+@keyframes coachBuildPulse {
+    0%,
+    100% {
+        box-shadow:
+            0 0 0 1px rgba(246, 213, 111, 0.36),
+            0 0 8px rgba(242, 195, 87, 0.24),
+            inset 0 1px 0 rgba(255, 244, 200, 0.22);
+    }
+    50% {
+        box-shadow:
+            0 0 0 1.5px rgba(246, 213, 111, 0.72),
+            0 0 15px rgba(242, 195, 87, 0.46),
+            inset 0 1px 0 rgba(255, 244, 200, 0.34);
+    }
+}
+
+/* --- Leave Live Game Confirmation Modal --- */
+.modal-card.parchment-modal.leave-confirm-modal {
+    max-width: 400px;
+    border-color: var(--danger-border);
+    box-shadow:
+        0 20px 44px rgba(4, 10, 18, 0.56),
+        0 0 0 1px rgba(184, 50, 39, 0.16);
+}
+
+.leave-confirm-icon {
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    display: grid;
+    place-items: center;
+    background: var(--danger-bg);
+    border: 1px solid var(--danger-border);
+    color: var(--danger-ink);
+}
+
+.leave-confirm-copy {
+    margin: 0.2rem 0 0.35rem;
+    font-size: 0.9rem;
+    line-height: 1.5;
+    color: var(--ink-soft);
+}
+
+.leave-confirm-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.55rem;
+    margin-top: 0.45rem;
+}
+
+.leave-confirm-actions > button {
+    min-height: 40px;
+    padding: 0.5rem 1rem;
+}
+
+.leave-confirm-btn {
+    background: linear-gradient(180deg, #dc2626 0%, #991b1b 100%);
+    border-color: rgba(127, 29, 29, 0.8);
+    color: #fff5f5;
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.2),
+        0 3px 10px rgba(153, 27, 27, 0.32);
+}
+
+.leave-confirm-btn:hover:not(:disabled) {
+    filter: brightness(1.08);
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.26),
+        0 4px 12px rgba(185, 28, 28, 0.42);
+}
+
+:root[data-theme="dark"] .modal-card.parchment-modal.leave-confirm-modal {
+    border-color: rgba(248, 113, 113, 0.45);
+    box-shadow:
+        0 22px 48px rgba(0, 0, 0, 0.72),
+        0 0 0 1px rgba(248, 113, 113, 0.2);
+}
+
+:root[data-theme="dark"] .build-btn.coach-recommended:not(:disabled):not(.selected) {
+    border-color: rgba(246, 213, 111, 0.92);
+}
+
+@media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) .modal-card.parchment-modal.leave-confirm-modal {
+        border-color: rgba(248, 113, 113, 0.45);
+        box-shadow:
+            0 22px 48px rgba(0, 0, 0, 0.72),
+            0 0 0 1px rgba(248, 113, 113, 0.2);
+    }
+
+    :root:not([data-theme="light"]) .build-btn.coach-recommended:not(:disabled):not(.selected) {
+        border-color: rgba(246, 213, 111, 0.92);
+    }
+}
+
+@media (max-width: 640px) {
+    .modal-card.parchment-modal.leave-confirm-modal {
+        max-width: calc(100vw - 1.25rem);
+    }
+
+    .leave-confirm-actions {
+        flex-direction: column-reverse;
+        align-items: stretch;
+    }
+
+    .leave-confirm-actions > button {
+        width: 100%;
+    }
+}
+
+.tabletop-shell.is-mobile .leave-confirm-actions {
+    flex-direction: column-reverse;
+    align-items: stretch;
+}
+
+.tabletop-shell.is-mobile .leave-confirm-actions > button {
+    width: 100%;
+}
+
 .coach-tip-hide {
     display: inline-flex;
     align-items: center;
@@ -926,7 +1076,8 @@
         display: none;
     }
 
-    .res-card.cost-short {
+    .res-card.cost-short,
+    .build-btn.coach-recommended:not(:disabled):not(.selected) {
         animation: none;
     }
 
