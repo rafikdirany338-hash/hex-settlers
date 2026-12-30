@@ -121,15 +121,15 @@ export const RES_META = {
         light: '#52b788',
         dark: '#1b4332',
         bg: '#e5f2e9',
-        label: 'Lumber'
+        label: 'Wood'
     },
     Brick: {
-        short: 'B',
+        short: 'C',
         color: '#b44c27',
         light: '#dd7349',
         dark: '#7c2d12',
         bg: '#fae8e0',
-        label: 'Brick'
+        label: 'Clay'
     },
     Wool: {
         short: 'S',
@@ -137,23 +137,23 @@ export const RES_META = {
         light: '#73a62b',
         dark: '#416314',
         bg: '#eef7df',
-        label: 'Wool'
+        label: 'Sheep'
     },
     Grain: {
-        short: 'G',
+        short: 'H',
         color: '#b47608',
         light: '#d99b1e',
         dark: '#855806',
         bg: '#fdf3d6',
-        label: 'Grain'
+        label: 'Hay'
     },
     Ore: {
-        short: 'O',
+        short: 'R',
         color: '#516072',
         light: '#8295ab',
         dark: '#2f3a47',
         bg: '#e6ebf0',
-        label: 'Ore'
+        label: 'Rock'
     }
 };
 

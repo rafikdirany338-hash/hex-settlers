@@ -426,15 +426,15 @@ function adviseDiscard(game, me) {
         .map((r) => `${dropped[r]} ${resLabel(r)}`);
 
     const title = parts.length > 0 ? `Discard ${parts.join(', ')}` : `Discard ${need} cards`;
-    let why = 'Drops surplus cards while keeping Ore and Grain for upgrades.';
+    let why = 'Drops surplus cards while keeping Rock and Hay for upgrades.';
     if (goal?.name === 'City') {
-        why = 'Protects your Grain & Ore for a City.';
+        why = 'Protects your Hay & Rock for a City.';
     } else if (goal?.name === 'Settlement') {
-        why = 'Protects your Settlement cards and keeps high-value Grain & Ore.';
+        why = 'Protects your Settlement cards and keeps high-value Hay & Rock.';
     } else if (goal?.name === 'DevCard') {
-        why = 'Keeps Wool, Grain & Ore ready for a Dev Card.';
+        why = 'Keeps Sheep, Hay & Rock ready for a Dev Card.';
     } else if (goal?.name === 'Road') {
-        why = 'Keeps Lumber & Brick for your next Road while preserving Ore & Grain.';
+        why = 'Keeps Wood & Clay for your next Road while preserving Rock & Hay.';
     }
 
     return advice({ title, why });
@@ -679,7 +679,7 @@ function adviseMainTurn(game, me) {
                 title: 'Play Road Crew',
                 why: bestEdge && (bestEdge.spotPips > 0 || bestEdge.harbor)
                     ? `Places 2 free roads toward a ${bestEdge.spotPips}-pip spot${portSuffix}.`
-                    : 'Places 2 free roads without spending Lumber or Brick.',
+                    : 'Places 2 free roads without spending Wood or Clay.',
                 edgeIds: bestEdge ? [bestEdge.eid] : []
             });
         }

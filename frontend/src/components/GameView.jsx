@@ -827,7 +827,7 @@ export default function GameView({ game, user, hub, chat, onLeave, onRematch, on
                         <section className="parchment-section">
                             <div className="section-title">Maritime & Bank Swap</div>
                             <div className="bank-rate-note">
-                                Give <strong>{bankRate}</strong> {giveRes} for <strong>1</strong> {recvRes}
+                                Give <strong>{bankRate}</strong> {RES_META[giveRes].label} for <strong>1</strong> {RES_META[recvRes].label}
                             </div>
                             <div className="field-label">You Give</div>
                             <div className="icon-picker-row">
@@ -839,7 +839,7 @@ export default function GameView({ game, user, hub, chat, onLeave, onRematch, on
                                             key={r}
                                             className={`icon-pick ${giveRes === r ? 'selected' : ''}`}
                                             onClick={() => setGiveRes(r)}
-                                            title={`${r} (${rate}:1)`}
+                                            title={`${RES_META[r].label} (${rate}:1)`}
                                         >
                                             <ResourceIcon type={r} size={22} />
                                             <span className="pick-badge">{rate}:1</span>
@@ -855,7 +855,7 @@ export default function GameView({ game, user, hub, chat, onLeave, onRematch, on
                                         key={r}
                                         className={`icon-pick ${recvRes === r ? 'selected' : ''}`}
                                         onClick={() => setRecvRes(r)}
-                                        title={`${r} (Bank: ${game.bank?.[r] ?? 0})`}
+                                        title={`${RES_META[r].label} (Bank: ${game.bank?.[r] ?? 0})`}
                                     >
                                         <ResourceIcon type={r} size={22} />
                                         <span className="pick-badge bank">{game.bank?.[r] ?? 0}</span>
@@ -871,7 +871,7 @@ export default function GameView({ game, user, hub, chat, onLeave, onRematch, on
                                     if (ok) resetTradeSelections();
                                 }}
                             >
-                                Swap {bankRate} {giveRes} → 1 {recvRes}
+                                Swap {bankRate} {RES_META[giveRes].label} → 1 {RES_META[recvRes].label}
                             </button>
                         </section>
 
@@ -928,17 +928,17 @@ export default function GameView({ game, user, hub, chat, onLeave, onRematch, on
                                     {type === 'YearOfPlenty' && owned > 0 && (
                                         <div className="row" style={{ gap: '0.35rem' }}>
                                             <select className="parchment-select" value={yop1} onChange={(e) => setYop1(e.target.value)}>
-                                                {RESOURCES.map((r) => <option key={r}>{r}</option>)}
+                                                {RESOURCES.map((r) => <option key={r} value={r}>{RES_META[r].label}</option>)}
                                             </select>
                                             <select className="parchment-select" value={yop2} onChange={(e) => setYop2(e.target.value)}>
-                                                {RESOURCES.map((r) => <option key={r}>{r}</option>)}
+                                                {RESOURCES.map((r) => <option key={r} value={r}>{RES_META[r].label}</option>)}
                                             </select>
                                         </div>
                                     )}
 
                                     {type === 'Monopoly' && owned > 0 && (
                                         <select className="parchment-select" value={monoRes} onChange={(e) => setMonoRes(e.target.value)}>
-                                            {RESOURCES.map((r) => <option key={r}>{r}</option>)}
+                                            {RESOURCES.map((r) => <option key={r} value={r}>{RES_META[r].label}</option>)}
                                         </select>
                                     )}
 
@@ -1484,7 +1484,7 @@ export default function GameView({ game, user, hub, chat, onLeave, onRematch, on
                                 disabled={!canBuildPhase || acting}
                                 onClick={() => setBuildMode((m) => (m === 'road' ? null : 'road'))}
                                 {...buildHoverProps('road')}
-                                title="Build Road (1 Lumber, 1 Brick)"
+                                title="Build Road (1 Wood, 1 Clay)"
                             >
                                 <PieceIcon type="road" color={myColor} size={20} />
                                 <span className="build-label">Road <em>({me?.remainingRoads})</em></span>
@@ -1497,7 +1497,7 @@ export default function GameView({ game, user, hub, chat, onLeave, onRematch, on
                                 disabled={!canBuildPhase || acting}
                                 onClick={() => setBuildMode((m) => (m === 'settlement' ? null : 'settlement'))}
                                 {...buildHoverProps('settlement')}
-                                title="Build Settlement (1 Lumber, 1 Brick, 1 Wool, 1 Grain)"
+                                title="Build Settlement (1 Wood, 1 Clay, 1 Sheep, 1 Hay)"
                             >
                                 <PieceIcon type="settlement" color={myColor} size={20} />
                                 <span className="build-label">Settle <em>({me?.remainingSettlements})</em></span>
@@ -1510,7 +1510,7 @@ export default function GameView({ game, user, hub, chat, onLeave, onRematch, on
                                 disabled={!canBuildPhase || acting}
                                 onClick={() => setBuildMode((m) => (m === 'city' ? null : 'city'))}
                                 {...buildHoverProps('city')}
-                                title="Upgrade to City (2 Grain, 3 Ore)"
+                                title="Upgrade to City (2 Hay, 3 Rock)"
                             >
                                 <PieceIcon type="city" color={myColor} size={20} />
                                 <span className="build-label">City <em>({me?.remainingCities})</em></span>
@@ -1523,7 +1523,7 @@ export default function GameView({ game, user, hub, chat, onLeave, onRematch, on
                                 disabled={!canBuildPhase || acting}
                                 onClick={() => { setHoveredBuild(null); act({ type: 'BuyDevCard' }); }}
                                 {...buildHoverProps('dev')}
-                                title="Buy Development Card (1 Wool, 1 Grain, 1 Ore)"
+                                title="Buy Development Card (1 Sheep, 1 Hay, 1 Rock)"
                             >
                                 <PieceIcon type="dev" size={20} />
                                 <span className="build-label">Buy <em>({game.devDeckCount})</em></span>

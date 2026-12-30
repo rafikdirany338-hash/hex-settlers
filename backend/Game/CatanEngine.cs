@@ -62,6 +62,16 @@ public static class CatanEngine
         return state;
     }
 
+    public static string ResourceDisplayName(ResourceType r) => r switch
+    {
+        ResourceType.Lumber => "Wood",
+        ResourceType.Brick => "Clay",
+        ResourceType.Wool => "Sheep",
+        ResourceType.Grain => "Hay",
+        ResourceType.Ore => "Rock",
+        _ => r.ToString()
+    };
+
     public static ResourceType? TerrainToResource(TerrainType t) => t switch
     {
         TerrainType.Forest => ResourceType.Lumber,
@@ -310,10 +320,10 @@ public static class CatanEngine
                 DevCardType.Knight => "played a Knight",
                 DevCardType.RoadBuilding => "played Road Crew",
                 DevCardType.YearOfPlenty => "played Harvest Boon",
-                DevCardType.Monopoly => $"claimed all {req.Resource1}",
+                DevCardType.Monopoly => $"claimed all {(req.Resource1 != null ? ResourceDisplayName(req.Resource1.Value) : "")}",
                 _ => "played a Development Card"
             },
-            "MaritimeTrade" => $"traded {req.GiveResource} → {req.ReceiveResource} with Bank",
+            "MaritimeTrade" => $"traded {(req.GiveResource != null ? ResourceDisplayName(req.GiveResource.Value) : "")} → {(req.ReceiveResource != null ? ResourceDisplayName(req.ReceiveResource.Value) : "")} with Bank",
             "OfferTrade" => "posted a trade offer",
             "RespondTrade" => req.Accept == true ? "accepted a trade" : "declined a trade",
             "ExecuteTrade" => $"traded with {targetName}",
@@ -374,7 +384,7 @@ public static class CatanEngine
         }
 
         s.Phase = GamePhase.SetupRoad;
-        string extra = gained.Count > 0 ? $" (+{string.Join(", ", gained)})" : "";
+        string extra = gained.Count > 0 ? $" (+{string.Join(", ", gained.Select(ResourceDisplayName))})" : "";
         s.AddLog($"{p.Name} placed setup settlement on vertex {vertexId}{extra}.");
         return new(true);
     }
@@ -502,16 +512,16 @@ public static class CatanEngine
                         rawPayouts.Add(new ResourcePayout(e.VertexId, e.HexId, e.Seat, res, take));
                         left -= take;
                     }
-                    s.AddLog($"Bank short on {res}: {s.Players[only.Key].Name} took remaining {give}.");
+                    s.AddLog($"Bank short on {ResourceDisplayName(res)}: {s.Players[only.Key].Name} took remaining {give}.");
                 }
                 else
                 {
-                    s.AddLog($"Bank empty for {res}: {s.Players[only.Key].Name} received none.");
+                    s.AddLog($"Bank empty for {ResourceDisplayName(res)}: {s.Players[only.Key].Name} received none.");
                 }
             }
             else
             {
-                s.AddLog($"Bank exhausted for {res}: no player receives {res}.");
+                s.AddLog($"Bank exhausted for {ResourceDisplayName(res)}: no player receives {ResourceDisplayName(res)}.");
             }
         }
 
@@ -527,7 +537,7 @@ public static class CatanEngine
                 .OrderBy(kv => kv.Key)
                 .Select(kv =>
                 {
-                    var items = string.Join(", ", kv.Value.Select(r => $"+{r.Value} {r.Key}"));
+                    var items = string.Join(", ", kv.Value.Select(r => $"+{r.Value} {ResourceDisplayName(r.Key)}"));
                     return $"{s.Players[kv.Key].Name} ({items})";
                 });
             s.AddLog($"Production: {string.Join("; ", summary)}.");
@@ -565,7 +575,7 @@ public static class CatanEngine
         int total = 0;
         foreach (var (res, qty) in cards)
         {
-            if (qty < 0 || qty > p.Hand[res]) return new(false, $"Invalid discard count for {res}.");
+            if (qty < 0 || qty > p.Hand[res]) return new(false, $"Invalid discard count for {ResourceDisplayName(res)}.");
             total += qty;
         }
         if (total != required) return new(false, $"Must discard exactly {required} cards.");
@@ -652,7 +662,7 @@ public static class CatanEngine
 
         var p = s.Players[seat];
         if (p.RemainingRoads <= 0) return new(false, "No road pieces left.");
-        if (!free && !CanAfford(p, RoadCost)) return new(false, "Need 1 Lumber and 1 Brick.");
+        if (!free && !CanAfford(p, RoadCost)) return new(false, "Need 1 Wood and 1 Clay.");
         if (!GetValidRoadEdges(s, seat).Contains(edgeId)) return new(false, "Invalid road placement.");
 
         if (!free) PayBank(s, p, RoadCost);
@@ -677,7 +687,7 @@ public static class CatanEngine
         if (s.Phase != GamePhase.MainTurn) return new(false, "Cannot build settlement now.");
         var p = s.Players[seat];
         if (p.RemainingSettlements <= 0) return new(false, "No settlement pieces left.");
-        if (!CanAfford(p, SettlementCost)) return new(false, "Need Lumber, Brick, Wool, and Grain.");
+        if (!CanAfford(p, SettlementCost)) return new(false, "Need Wood, Clay, Sheep, and Hay.");
         if (!GetValidBuildSettlementVertices(s, seat).Contains(vertexId)) return new(false, "Invalid settlement vertex.");
 
         PayBank(s, p, SettlementCost);
@@ -695,7 +705,7 @@ public static class CatanEngine
         if (s.Phase != GamePhase.MainTurn) return new(false, "Cannot build city now.");
         var p = s.Players[seat];
         if (p.RemainingCities <= 0) return new(false, "No city pieces left.");
-        if (!CanAfford(p, CityCost)) return new(false, "Need 2 Grain and 3 Ore.");
+        if (!CanAfford(p, CityCost)) return new(false, "Need 2 Hay and 3 Rock.");
         if (!GetValidCityVertices(s, seat).Contains(vertexId)) return new(false, "Must upgrade your own settlement.");
 
         PayBank(s, p, CityCost);
@@ -712,7 +722,7 @@ public static class CatanEngine
         if (s.Phase != GamePhase.MainTurn) return new(false, "Cannot buy dev card now.");
         var p = s.Players[seat];
         if (s.DevDeck.Count == 0) return new(false, "Development card deck is empty.");
-        if (!CanAfford(p, DevCardCost)) return new(false, "Need 1 Wool, 1 Grain, and 1 Ore.");
+        if (!CanAfford(p, DevCardCost)) return new(false, "Need 1 Sheep, 1 Hay, and 1 Rock.");
 
         PayBank(s, p, DevCardCost);
         var card = s.DevDeck[^1];
@@ -800,7 +810,7 @@ public static class CatanEngine
                 {
                     if (s.Bank[r] > 0) { s.Bank[r]--; p.Hand[r]++; }
                 }
-                s.AddLog($"{p.Name} played Year of Plenty ({req.Resource1}, {req.Resource2}).");
+                s.AddLog($"{p.Name} played Year of Plenty ({ResourceDisplayName(req.Resource1!.Value)}, {ResourceDisplayName(req.Resource2!.Value)}).");
                 return new(true);
 
             case DevCardType.Monopoly:
@@ -812,7 +822,7 @@ public static class CatanEngine
                     other.Hand[target] = 0;
                 }
                 p.Hand[target] += stolenTotal;
-                s.AddLog($"{p.Name} played Monopoly on {target} (claimed {stolenTotal}).");
+                s.AddLog($"{p.Name} played Monopoly on {ResourceDisplayName(target)} (claimed {stolenTotal}).");
                 return new(true);
 
             default:
@@ -828,14 +838,14 @@ public static class CatanEngine
 
         var p = s.Players[seat];
         int rate = GetBestPortRates(s, seat)[give.Value];
-        if (p.Hand[give.Value] < rate) return new(false, $"Need {rate} {give} to trade.");
-        if (s.Bank[receive.Value] < 1) return new(false, $"Bank is out of {receive}.");
+        if (p.Hand[give.Value] < rate) return new(false, $"Need {rate} {ResourceDisplayName(give.Value)} to trade.");
+        if (s.Bank[receive.Value] < 1) return new(false, $"Bank is out of {ResourceDisplayName(receive.Value)}.");
 
         p.Hand[give.Value] -= rate;
         s.Bank[give.Value] += rate;
         s.Bank[receive.Value]--;
         p.Hand[receive.Value]++;
-        s.AddLog($"{p.Name} traded {rate} {give} for 1 {receive} (bank/port).");
+        s.AddLog($"{p.Name} traded {rate} {ResourceDisplayName(give.Value)} for 1 {ResourceDisplayName(receive.Value)} (bank/port).");
         return new(true);
     }
 
@@ -856,7 +866,7 @@ public static class CatanEngine
             if (g < 0 || w < 0) return new(false, "Negative counts disallowed.");
             if (w > 19) return new(false, "Cannot request more than 19 of a resource.");
             if (g > 0 && w > 0) return new(false, "Cannot offer and request the same resource.");
-            if (g > p.Hand[r]) return new(false, $"Insufficient {r} to offer.");
+            if (g > p.Hand[r]) return new(false, $"Insufficient {ResourceDisplayName(r)} to offer.");
             gTotal += g; wTotal += w;
         }
         if (gTotal == 0 || wTotal == 0) return new(false, "Both sides of a trade must be non-empty.");
